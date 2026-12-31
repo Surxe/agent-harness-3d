@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Agent office</title>
+<link rel="stylesheet" href="style.css">
+<aside>
+  <form id="hire">
+    <textarea name="prompt" rows="3" placeholder="What should the new worker do?" aria-label="Prompt"></textarea>
+    <div class="row"><select name="project" aria-label="Project"></select>
+      <select name="model" aria-label="Model"><option value="">Default</option><option>opus</option><option>sonnet</option><option>haiku</option></select></div>
+    <button>Hire worker</button><p id="error" role="alert"></p>
+  </form>
+  <nav id="workers" aria-label="Workers"></nav>
+  <footer><span><kbd>Ctrl Shift ←/→</kbd> swap worker</span><span><kbd>Ctrl Shift ↓</kbd> next waiting</span></footer>
+</aside>
+<main><header id="bar"><div><b></b><small></small></div><button id="fire" hidden>Fire</button></header><div id="terms"><p id="empty">Hire a worker to open its terminal here.</p></div></main>
+<dialog id="ask"><form method="dialog"><p></p><button value="no">Cancel</button><button value="yes" class="danger">Fire</button></form></dialog>
+<script type="module" src="main.js"></script>
+</html>

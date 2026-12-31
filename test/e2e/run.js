@@ -1,0 +1,79 @@
+// Drives the page with real Claude workers (Haiku, tiny prompts). Uses OFFICE_E2E_PROJECT, which must be trusted.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { chromium } from 'playwright-core';
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'office-e2e-')), shots = process.env.OFFICE_E2E_SHOTS;
+process.env.OFFICE_STATE_DIR = path.join(tmp, 'state'); process.env.OFFICE_PROJECT = process.env.OFFICE_E2E_PROJECT ?? process.cwd();
+const { serve } = await import('../../src/server/index.js'); const core = await import('../../src/core/workers.js'); const { homeTree } = await import('../../src/core/trees.js');
+
+const cache = path.join(os.homedir(), '.cache/ms-playwright');
+const executablePath = process.env.CHROME ?? fs.readdirSync(cache).filter(d => /^chromium-\d+$/.test(d)).sort().reverse().flatMap(d => fs.readdirSync(path.join(cache, d)).map(s => path.join(cache, d, s, 'chrome'))).find(fs.existsSync);
+let failed = 0; const t0 = Date.now(), hired = [];
+const ok = (name, pass, extra = '') => { if (!pass) failed++; console.log(`${pass ? 'PASS' : 'FAIL'}  ${name}${extra ? `  (${extra})` : ''}`); return pass; };
+const until = async (fn, ms = 20_000) => { const end = Date.now() + ms; for (;;) { const v = await fn(); if (v) return v; if (Date.now() > end) return null; await new Promise(r => setTimeout(r, 100)); } };
+
+let office = await serve({ port: 0, log: () => {} }); const browser = await chromium.launch({ executablePath });
+const page = await browser.newPage({ viewport: { width: 1280, height: 760 } }); page.on('pageerror', e => ok('no page errors', false, e.message));
+const base = new URL(office.link).origin;
+const screen = () => page.evaluate(() => office.panes.get(office.cur)?.text() ?? '');
+const sees = (re, ms) => until(async () => re.test(await screen()), ms);
+const status = (id, want, ms = 40_000) => until(() => page.evaluate(([i, s]) => office.workers.find(w => w.id === i && w.status === s), [id, want]), ms);
+const pick = async id => { await page.click(`nav [data-id="${id}"]`); return sees(/\S/); };
+const hire = async (prompt, permissionMode) => { const r = await page.evaluate(b => fetch('/api/hire', { method: 'POST', body: JSON.stringify(b) }).then(x => x.json()), { prompt, permissionMode, model: 'haiku', project: process.env.OFFICE_PROJECT }); if (!r.id) throw new Error(r.error); hired.push(r.id); return r.id; };
+
+try {
+  ok('page refuses requests without the token', (await fetch(base)).status === 403);
+  ok('hiring refuses other origins', (await page.request.post(`${base}/api/hire`, { data: '{}', headers: { origin: 'http://evil.test' } })).status() === 403);
+  await page.goto(office.link); await page.waitForSelector('select[name=project] option', { state: 'attached' });
+  const target = path.join(tmp, 'approved.txt');
+  const extra = `e2e-${Date.now().toString(36)}`;
+  const [mover, asker, typist, talker] = await Promise.all([hire(`Call the ExitWorktree tool with action "keep". Then call the EnterWorktree tool with name "${extra}". Then say done.`), hire(`Use the Bash tool to run exactly: touch ${target}`, 'manual'), hire('Reply with only the word: ready', 'manual'), hire('Without tools, write the numbers from 1 to 600 in words, one per line.', 'manual')]);
+
+  ok('workers hired together get their own names', new Set((await core.list()).map(w => w.name)).size === 4);
+  const homes = (await core.list()).filter(w => w.tree).map(homeTree); if (homes.length) ok('each worker starts in its own tree', homes.length === 4 && homes.every(h => fs.existsSync(h)));
+  await status(talker, 'working'); await pick(talker); ok('Esc interrupts a running prompt', await (async () => { await sees(/one hundred|twenty|thirty/i, 25_000); await page.keyboard.press('Escape'); return sees(/interrupted/i, 8000); })());
+  ok('a permission prompt shows as "needs you"', (await status(asker, 'needs'))?.waitingFor === 'permission prompt');
+  await pick(asker); ok('the permission prompt is readable', await sees(/do you want to proceed/i)); if (shots) await page.screenshot({ path: path.join(shots, 'permission.png') });
+  await page.keyboard.press('Enter'); ok('approving in the browser runs the command', await until(() => fs.existsSync(target)));
+  ok('a finished worker shows as finished', await status(asker, 'done'));
+
+  await status(typist, 'done'); await pick(typist); await sees(/ready/i);
+  const before = await screen(); await page.keyboard.press('Shift+Tab'); ok('Shift+Tab changes the permission mode', await until(async () => /accept edits|plan mode|auto mode/i.test(await screen()) && (await screen()) !== before, 5000));
+  await page.keyboard.type('/mod'); ok('typing / opens the command menu', await sees(/\/model/, 5000)); await page.keyboard.press('Tab'); ok('Tab completes a command', await sees(/[❯>]\s*\/mod\w+/, 4000));
+  await page.keyboard.press('Control+u'); await page.keyboard.type('first line'); await page.keyboard.press('Shift+Enter'); await page.keyboard.type('second line');
+  ok('Shift+Enter adds a line without sending', await until(async () => /first line\s*\n\s*second line/.test(await screen()), 5000));
+  if (shots) await page.screenshot({ path: path.join(shots, 'typing.png') });
+  await page.keyboard.press('Control+u'); await page.keyboard.press('Backspace'); await page.keyboard.press('Control+u'); await page.waitForTimeout(400);
+  await page.evaluate(() => { const d = new DataTransfer(); d.setData('text/plain', 'pasted é ✓ 日本'); document.querySelector('.pane:not([hidden]) textarea').dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true })); });
+  ok('paste keeps accents and wide characters', await sees(/pasted é ✓ 日本/, 5000)); await page.keyboard.press('Control+u'); await page.waitForTimeout(2500);
+  const leaves = async act => {
+    const n = await page.evaluate(() => office.panes.get(office.cur).rejoined); await act();
+    const left = await until(() => page.evaluate(m => office.panes.get(office.cur).rejoined > m, n), 8000);
+    return left && (await sees(/ready[\s\S]*[❯>]/, 8000)) && !/New sessions:/.test(await screen());
+  };
+  ok('Left on an empty prompt comes back to the worker', await leaves(() => page.keyboard.press('ArrowLeft'))); await page.waitForTimeout(1000);
+  ok('/exit comes back to the worker', await leaves(async () => { await page.keyboard.type('/exit'); await page.waitForTimeout(400); await page.keyboard.press('Enter'); }));
+
+  const cols = () => page.evaluate(() => office.panes.get(office.cur).term.cols), wide = await cols();
+  await page.setViewportSize({ width: 900, height: 600 }); const narrow = await until(async () => (await cols()) < wide && cols()); await page.waitForTimeout(800);
+  ok('resizing redraws at the new width', narrow && Math.max(...(await screen()).split('\n').map(l => l.length)) >= narrow - 6, `${wide} to ${narrow} columns`); await page.setViewportSize({ width: 1280, height: 760 });
+
+  const first = await page.evaluate(() => office.cur); let s = Date.now(); await page.keyboard.press('Control+Shift+ArrowRight');
+  await page.waitForFunction(id => office.cur !== id, first); await sees(/\S/); ok('the swap shortcut works inside a terminal', true, `${Date.now() - s} ms to a worker already opened`);
+  await page.keyboard.press('Control+z'); await page.waitForTimeout(300); ok('Ctrl+Z rejoins the worker', await until(async () => (await page.evaluate(() => office.panes.get(office.cur).ws?.readyState === 1)) && /[❯>]/.test(await screen()), 8000));
+  s = Date.now(); await page.reload(); await page.waitForFunction(() => window.office?.cur); ok('workers survive a page refresh', await sees(/[❯>]/), `${Date.now() - s} ms to a usable terminal`);
+
+  office.close(); office = await serve({ port: 0, log: () => {} }); await page.goto(office.link); await page.waitForFunction(() => window.office?.cur);
+  ok('workers survive a server restart', (await page.evaluate(() => office.workers.length)) === 4 && !!(await sees(/[❯>]/)));
+
+  if (homes.length) {
+    await status(mover, 'done'); const second = path.join(path.dirname(homes[0]), extra), home = homeTree((await core.list()).find(w => w.id === mover));
+    ok('a worker can move to a second tree', fs.existsSync(second) && fs.existsSync(home)); const { kept } = await core.fire(mover);
+    ok('firing it removes both trees', !kept && !fs.existsSync(second) && !fs.existsSync(home), kept ?? '');
+  }
+  await pick(typist); page.once('dialog', d => d.dismiss()); await page.click('#fire'); ok('firing ends the worker', await until(async () => !(await core.list()).some(w => w.id === typist)), await page.textContent('#error'));
+} catch (e) { ok('run completed', false, e.stack.split('\n').slice(0, 3).join(' ')); if (shots) await page.screenshot({ path: path.join(shots, 'failure.png') }).catch(() => {}); console.log((await screen().catch(() => '')).split('\n').filter(Boolean).slice(-14).join('\n')); }
+for (const w of await core.list()) if (hired.includes(w.id)) { const { kept } = await core.fire(w.id); if (kept) ok(`${w.name} was cleaned up`, false, kept); }
+await browser.close(); office.close(); fs.rmSync(tmp, { recursive: true, force: true });
+console.log(`${failed ? `${failed} failed` : 'All passed'} in ${Math.round((Date.now() - t0) / 1000)}s`); process.exit(failed ? 1 : 0);
