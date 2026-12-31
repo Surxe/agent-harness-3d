@@ -33,6 +33,7 @@ export async function stop(id) {
   for (let i = 0; pid && i < 100 && alive(pid); i++) await new Promise(r => setTimeout(r, 100));
 }
 const alive = pid => { try { process.kill(pid, 0); return true; } catch { return false; } };
+export const logs = id => run(['logs', id]);
 export const remove = (id, extra = []) => run(['rm', id, ...extra]);
 
 export async function startBackground({ cwd, name, tree, model, permissionMode, prompt }) {

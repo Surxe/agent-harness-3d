@@ -20,16 +20,17 @@ export function claim(name) {
 }
 export const release = name => fs.rmdirSync(claimed(name));
 
-// Folds the events into one entry per worker, in hiring order.
+// Folds the events into one entry per worker, in hiring order. A worker takes the lowest free desk and keeps it
+// until fired, so replaying the events always gives the same seating.
 export function read() {
-  const workers = new Map();
+  const workers = new Map(), taken = new Set();
   let text = '';
   try { text = fs.readFileSync(file(), 'utf8'); } catch (e) { if (e.code !== 'ENOENT') throw e; }
   for (const line of text.split('\n')) {
     if (!line) continue;
     const { type, id, at, ...data } = JSON.parse(line);
-    if (type === 'hired') workers.set(id, { id, hiredAt: at, ...data });
-    else if (type === 'fired' && workers.has(id)) Object.assign(workers.get(id), { firedAt: workers.get(id).firedAt ?? at, ...data });
+    if (type === 'hired') { let desk = 0; while (taken.has(desk)) desk++; taken.add(desk); workers.set(id, { id, hiredAt: at, desk, ...data }); }
+    else if (type === 'fired' && workers.has(id)) { const w = workers.get(id); if (w.desk !== null) taken.delete(w.desk); Object.assign(w, { firedAt: w.firedAt ?? at, desk: null, ...data }); }
   }
   return workers;
 }

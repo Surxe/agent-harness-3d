@@ -12,6 +12,7 @@ const { fire, hire, list } = await import('../src/core/workers.js');
 const { trim } = await import('../src/core/trim.js');
 const { mergedCommit } = await import('../src/core/merged.js');
 const ledger = await import('../src/core/ledger.js');
+const { defaultProject, listProjects } = await import('../src/core/projects.js');
 
 let dir, repo;
 const set = s => fs.writeFileSync(path.join(dir, 'state.json'), JSON.stringify(s));
@@ -19,7 +20,7 @@ const calls = () => fs.readFileSync(path.join(dir, 'calls'), 'utf8').trim().spli
 const git = (...a) => execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@localhost', ...a], { encoding: 'utf8' }).trim();
 beforeEach(() => {
   dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'office-'))); repo = path.join(dir, 'repo');
-  process.env.FAKE = dir; process.env.OFFICE_STATE_DIR = path.join(dir, 'state'); set({ nextId: 'aaaaaaaa' });
+  process.env.FAKE = dir; process.env.OFFICE_STATE_DIR = path.join(dir, 'state'); process.env.XDG_CONFIG_HOME = path.join(dir, 'config'); set({ nextId: 'aaaaaaaa' });
   fs.mkdirSync(repo); git('init', '-q', '-b', 'main'); git('commit', '-q', '--allow-empty', '-m', 'start');
 });
 
@@ -101,4 +102,21 @@ test('unmerged or newer work is never discarded', async () => {
 test('a refusal for a different commit is not overridden', async () => {
   const { head } = await finished(() => `Run claude rm aaaaaaaa --discard-unpushed ${'e'.repeat(12)}@tree1`);
   assert.ok((await fire('aaaaaaaa', async () => [head])).kept);
+});
+test('desks are kept until fired, then reused lowest first', async () => {
+  for (const id of ['a1', 'a2', 'a3']) ledger.record('hired', id, { name: id }); ledger.record('fired', 'a2', { kept: 'dirty' }); ledger.record('hired', 'a4', { name: 'a4' });
+  ledger.record('fired', 'a2', { kept: null }); ledger.record('hired', 'a5', { name: 'a5' });
+  assert.deepEqual([...ledger.read().values()].map(w => w.desk), [0, null, 2, 1, 3]);
+});
+
+const configure = text => { fs.mkdirSync(path.join(dir, 'config/agent-office'), { recursive: true }); fs.writeFileSync(path.join(dir, 'config/agent-office/config.json'), text); };
+test('the machine config sets the default project, and repos are listed after it', async () => {
+  const plain = path.join(dir, 'plain'); fs.mkdirSync(plain); configure(JSON.stringify({ project: plain, projectsDir: dir }));
+  assert.deepEqual(await listProjects(), [plain, repo]); assert.equal((await hire({})).project, plain); assert.ok(!calls().at(-1).args.includes('--worktree'));
+  process.env.OFFICE_PROJECT = repo; try { assert.equal(await defaultProject(), repo); } finally { delete process.env.OFFICE_PROJECT; }
+});
+test('without a config the default is this repo, and a broken one says where it is', async () => {
+  assert.ok(fs.existsSync(path.join(await defaultProject(), '.git')));
+  configure('{ nope'); await assert.rejects(defaultProject(), /config\.json is not valid JSON/);
+  configure('{"project":"/no/such/place"}'); await assert.rejects(defaultProject(), /does not exist/);
 });

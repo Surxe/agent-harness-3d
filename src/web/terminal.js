@@ -22,7 +22,7 @@ export class Pane {
     // Left on an empty prompt, /exit and double Ctrl+C or Ctrl+D leave the worker for Claude's own session list,
     // and no setting turns that off here. Rejoin when the list's header appears.
     this.rejoined = 0;
-    t.onWriteParsed(() => { if (this.ws && /Claude Code v[\d.]+\s*\n.*New sessions: /.test(this.text(4))) { this.rejoined++; this.connect(); } });
+    t.onWriteParsed(() => { this.changed = true; if (this.ws && /Claude Code v[\d.]+\s*\n.*New sessions: /.test(this.text(4))) { this.rejoined++; this.connect(); } });
     t.onData(d => this.send({ d })); t.onResize(({ cols, rows }) => this.send({ cols, rows }));
     this.watch = new ResizeObserver(() => { if (!this.el.hidden) this.fitter.fit(); });
   }
