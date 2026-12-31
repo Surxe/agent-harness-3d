@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
-import { DIST } from '../../src/server/dist.js';
 import { start, until } from './office.js';
 // The server is loaded by start(), after the fake Claude is in place.
 let o, port, serve; before(async () => { o = await start({ prompts: ['work one', 'work two', 'finish three'] }); port = Number(new URL(o.server.link).port); ({ serve } = await import('../../src/server/index.js')); }); after(() => o.stop());
@@ -22,8 +21,10 @@ test('keys typed long before the office is back are dropped', async () => {
   await o.sees(/✻ Working/); await until(() => o.eval(() => office.panes.get(office.cur).ready), 'the terminal'); await o.page.keyboard.type('!'); await o.sees(/❯ .*!/); assert.doesNotMatch(await o.screen(), /stale/); assert.ok(await o.page.locator('#notice').isHidden());
 });
 test('a hire under way is finished before the office stops', async () => {
-  const hiring = o.eval(() => fetch('/api/hire', { method: 'POST', body: JSON.stringify({ project: document.querySelector('select[name=project]').value, prompt: 'finish late' }) }).then(r => r.status));
-  await o.page.waitForRequest(/api\/hire/).catch(() => {}); await again(); assert.equal(await hiring, 200); await until(() => o.eval(() => office.workers.length === 4), 'the new worker');
+  const hiring = o.eval(() => fetch('/api/hire', { method: 'POST', body: JSON.stringify({ project: document.querySelector('select[name=project]').value, prompt: 'finish slowly' }) }).then(r => r.status));
+  // The request has to have reached the office, not just left the browser.
+  const calls = () => fs.readFileSync(path.join(o.dir, 'calls'), 'utf8'), count = async () => (await o.core.list()).length, before = await count();
+  await until(() => calls().includes('finish slowly'), 'the hire to start'); assert.equal(await count(), before); await again(); assert.equal(await hiring, 200); assert.equal(await count(), before + 1); await until(() => o.eval(() => office.workers.length === 4), 'the new worker');
 });
 test('a reload brings back the desk, terminal, form, order and unread marks', async () => {
   await o.key('Control+Shift+ArrowUp'); await o.page.fill('textarea', 'half a thou'); await o.page.selectOption('select[name=model]', 'haiku'); await o.page.focus('textarea'); await o.key('ArrowLeft', 'ArrowLeft');
@@ -37,7 +38,7 @@ test('a new tab starts where the last one was, from the plain address', async ()
   const tab = await o.page.context().newPage(); await tab.goto(`http://127.0.0.1:${port}/`); await tab.waitForFunction(() => window.office?.cur, null, { polling: 50 }); assert.equal(await tab.evaluate(() => office.cur), o.ids[1]); await tab.close();
 });
 test('new page code waits for a quiet moment, then loads', async () => {
-  await stamp(); const css = path.join(DIST, 'style.css'), old = fs.statSync(css); await o.key('Enter'); await o.sees(/work two/);
+  await stamp(); const css = path.join(o.dir, 'dist/style.css'), old = fs.statSync(css); await o.key('Enter'); await o.sees(/work two/);
   try {
     fs.utimesSync(css, new Date(), new Date(old.mtimeMs + 5000));
     for (let i = 0; i < 12; i++) { await o.page.keyboard.type('a'); await o.page.waitForTimeout(250); } assert.ok(await stamped(), 'not while typing');

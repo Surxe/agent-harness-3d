@@ -2,7 +2,7 @@
 // Stands in for the Claude CLI, with no account and no network. $FAKE is its folder.
 //   state.json   fixed answers for the quick tests: agents, nextId, refuse, untrusted
 //   agents/      live workers, when state.json says { "live": true }. Prompts steer them: a prompt with "ask" waits
-//                for permission, "finish" is done at once, anything else keeps working. "unsaved" makes rm refuse.
+//                for permission, "finish" is done at once, anything else keeps working. "unsaved" makes rm refuse, "slowly" makes hiring take a moment.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -26,6 +26,7 @@ else if (cmd === '--bg' && id === '--resume') { const a = load(more[0].slice(0, 
 else if (cmd === '--bg') {
   if (state.untrusted) fail('Workspace not trusted. Run `claude` there once.');
   const nid = state.live ? crypto.randomBytes(4).toString('hex') : state.nextId, name = args[args.indexOf('--name') + 1], prompt = args.includes('--') ? args.at(-1) : '';
+  if (/slowly/.test(prompt)) await new Promise(r => setTimeout(r, 700));
   if (state.live) save(steer({ id: nid, sessionId: `${nid}-0000-4000-8000-000000000000`, name, prompt, cwd: process.cwd(), kind: 'background', startedAt: Date.now(), pid: 999999999, log: [`Started on: ${prompt}`] }, prompt));
   console.log(`backgrounded · ${nid} · ${name}`);
 } else if (cmd === 'stop') { const a = load(id); if (a) save({ ...a, state: 'stopped', status: undefined, pid: undefined }); }

@@ -28,7 +28,7 @@ test('monitors show each real screen', async () => {
 test('the room grows for a new worker, and one hired by another says so', async () => {
   const w = []; for (let i = 0; i < 3; i++) w.push(await o.core.hire({ prompt: 'work more', parent: `${o.ids[0]}-0000` }));
   await until(async () => (await o.debug()).desks === 8, '8 desks'); await until(async () => { const d = await o.debug(); return d.wall === d.wallTo; }, 'the wall to move');
-  assert.equal(await o.page.locator('nav small', { hasText: 'Hired by boris' }).count(), 3);
+  await until(async () => (await o.page.locator('nav small', { hasText: 'Hired by boris' }).count()) === 3, 'all three in the list'); // Eight desks are there from the second one on.
   for (const x of w) await o.core.fire(x.id); await until(async () => (await o.debug()).desks === 6, 'the room to shrink');
 });
 test('a refresh keeps you at the same desk', async () => {
