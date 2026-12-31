@@ -22,7 +22,7 @@ const calls = () => fs.readFileSync(path.join(dir, 'calls'), 'utf8').trim().spli
 const git = (...a) => execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@localhost', ...a], { encoding: 'utf8' }).trim();
 beforeEach(() => {
   dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'office-'))); repo = path.join(dir, 'repo');
-  process.env.FAKE = dir; process.env.OFFICE_STATE_DIR = path.join(dir, 'state'); process.env.XDG_CONFIG_HOME = path.join(dir, 'config'); set({ nextId: 'aaaaaaaa' });
+  process.env.FAKE = dir; process.env.OFFICE_STATE_DIR = path.join(dir, 'state'); process.env.XDG_CONFIG_HOME = path.join(dir, 'config'); process.env.CLAUDE_CONFIG_DIR = path.join(dir, 'claude'); set({ nextId: 'aaaaaaaa' });
   fs.mkdirSync(repo); git('init', '-q', '-b', 'main'); git('commit', '-q', '--allow-empty', '-m', 'start');
 });
 
@@ -121,4 +121,9 @@ test('without a config the default is this repo, and a broken one says where it 
   assert.ok(fs.existsSync(path.join(await defaultProject(), '.git')));
   configure('{ nope'); await assert.rejects(defaultProject(), /config\.json is not valid JSON/);
   configure('{"project":"/no/such/place"}'); await assert.rejects(defaultProject(), /does not exist/);
+});
+
+test('a new worker without a task needs you, even when Claude says it is working', async () => {
+  const w = await hire({ project: repo }), job = path.join(process.env.CLAUDE_CONFIG_DIR, 'jobs', w.id), shows = async (status, detail) => { set({ agents: [{ id: w.id, pid: 1, state: 'working', status }] }); fs.writeFileSync(path.join(job, 'state.json'), JSON.stringify({ detail })); return (await list())[0].status; };
+  fs.mkdirSync(job, { recursive: true }); assert.equal(await shows('idle', 'starting…'), 'needs'); assert.equal(await shows('busy', 'starting…'), 'working'); assert.equal(await shows('idle', 'waiting for a build'), 'working');
 });

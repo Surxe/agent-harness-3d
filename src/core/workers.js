@@ -38,11 +38,13 @@ export async function list() {
   // The short id is the start of the full session id.
   const nameOf = session => book.find(w => session?.startsWith(w.id))?.name ?? null;
   return book.filter(w => !w.firedAt || w.kept).map(w => {
-    const s = live.get(w.id);
+    const s = live.get(w.id), { doing, asking, fresh } = claude.activity(w.id);
+    // Claude counts a new worker in its own tree as working, even while it sits there without a task.
+    const state = fresh && s?.state === 'working' && s.status === 'idle' ? 'blocked' : s?.state;
     return {
-      ...w, parentName: nameOf(w.parent), cwd: s?.cwd ?? null, startedAt: s?.startedAt ?? null, waitingFor: s?.waitingFor ?? null,
+      ...w, doing, asking, parentName: nameOf(w.parent), cwd: s?.cwd ?? null, startedAt: s?.startedAt ?? null, waitingFor: s?.waitingFor ?? null,
       running: s?.pid ? (s.status ?? 'idle') : null, // What its process is doing: busy, waiting or idle.
-      status: w.firedAt ? 'fired' : (STATUS[s?.state] ?? 'missing'),
+      status: w.firedAt ? 'fired' : (STATUS[state] ?? 'missing'),
     };
   });
 }

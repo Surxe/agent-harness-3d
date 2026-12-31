@@ -15,7 +15,7 @@ const live = {
 };
 const put = (id, a) => fs.writeFileSync(path.join(dir, 'agents', `${id}.json`), JSON.stringify({ id, sessionId: `${id}-1111`, name: id, cwd: dir, prompt: '', log: [], ...a }));
 const calls = () => { try { return fs.readFileSync(path.join(dir, 'calls'), 'utf8').trim().split('\n').map(l => JSON.parse(l).args).filter(a => a[0] !== 'agents'); } catch { return []; } };
-beforeEach(() => { dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'office-'))); fs.mkdirSync(path.join(dir, 'agents')); process.env.FAKE = dir; process.env.OFFICE_STATE_DIR = state(); fs.writeFileSync(path.join(dir, 'state.json'), '{"live":true}'); });
+beforeEach(() => { dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'office-'))); fs.mkdirSync(path.join(dir, 'agents')); process.env.FAKE = dir; process.env.OFFICE_STATE_DIR = state(); process.env.CLAUDE_CONFIG_DIR = path.join(dir, 'claude'); fs.writeFileSync(path.join(dir, 'state.json'), '{"live":true}'); });
 
 test('after a reboot, cut-off workers carry on and idle ones only wake up', async () => {
   remember(Object.values(live)); for (const w of Object.values(live)) put(w.id, { state: w.running ? 'failed' : 'done' });

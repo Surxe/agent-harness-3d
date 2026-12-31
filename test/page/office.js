@@ -26,7 +26,7 @@ export async function start({ prompts = [], motion = 'instant', query = '', gpu 
   // Its own copy of the built page: a test that changes it must not reload the pages of tests running beside it.
   fs.cpSync(path.join(HERE, '../../dist'), path.join(dir, 'dist'), { recursive: true });
   const setState = s => fs.writeFileSync(path.join(dir, 'state.json'), JSON.stringify({ live: true, ...s })); setState(state);
-  Object.assign(process.env, { FAKE: dir, OFFICE_CLAUDE: path.join(HERE, '../fake-claude.js'), OFFICE_STATE_DIR: path.join(dir, 'state'), OFFICE_DIST: path.join(dir, 'dist'), OFFICE_PROJECT: project, XDG_CONFIG_HOME: path.join(dir, 'config') });
+  Object.assign(process.env, { FAKE: dir, OFFICE_CLAUDE: path.join(HERE, '../fake-claude.js'), OFFICE_STATE_DIR: path.join(dir, 'state'), OFFICE_DIST: path.join(dir, 'dist'), OFFICE_PROJECT: project, XDG_CONFIG_HOME: path.join(dir, 'config'), CLAUDE_CONFIG_DIR: path.join(dir, 'claude') });
   const core = await import('../../src/core/workers.js'), { serve } = await import('../../src/server/index.js');
   const ids = []; for (const p of prompts) ids.push((await core.hire({ prompt: p })).id);
   const server = await serve({ port: 0, log: () => {} }), browser = await launch(gpu), page = await (await browser.newContext({ viewport: { width: 1280, height: 760 } })).newPage(), errors = [];
