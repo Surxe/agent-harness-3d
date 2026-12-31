@@ -6,18 +6,15 @@
 <link rel="stylesheet" href="style.css">
 <aside>
   <form id="hire">
-    <textarea name="prompt" rows="3" placeholder="What should the new worker do?" aria-label="Prompt"></textarea>
-    <div class="row"><select name="project" aria-label="Project"></select>
-      <select name="model" aria-label="Model"><option value="">Default</option><option>opus</option><option>sonnet</option><option>haiku</option></select></div>
-    <button>Hire worker</button><p id="error" role="alert"></p>
+    <button>Hire</button><select name="project" aria-label="Project to start in"></select><p id="error" role="alert"></p>
   </form>
   <p id="notice" role="status" hidden></p>
   <nav id="workers" aria-label="Workers"></nav>
-  <footer>
+  <footer><details id="help"><summary aria-label="Keys and settings" title="Keys and settings">?</summary>
     <div class="room-only"><p><kbd>Tab</kbd> next desk <kbd>Shift Tab</kbd> back</p><p><kbd>N</kbd> next waiting <kbd>O</kbd> overview</p><p><kbd>Enter</kbd> terminal <kbd>H</kbd> hire <kbd>F</kbd> fire</p>
       <label><kbd>M</kbd> motion <select id="motion"><option>smooth</option><option>fast</option><option>instant</option></select></label></div>
     <div><p>In a terminal: <kbd>Ctrl Shift ←/→</kbd> swap</p><p><kbd>Ctrl Shift ↓</kbd> next waiting <span class="room-only"><kbd>Ctrl Shift ↑</kbd> close</span></p></div>
-  </footer>
+  </details></footer>
 </aside>
 <main>
   <header id="bar"><div><b></b><small></small></div><div><button id="toggle" class="room-only" hidden>Open terminal</button> <button id="fire" hidden>Fire</button></div></header>

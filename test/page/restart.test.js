@@ -26,11 +26,12 @@ test('a hire under way is finished before the office stops', async () => {
   const calls = () => fs.readFileSync(path.join(o.dir, 'calls'), 'utf8'), count = async () => (await o.core.list()).length, before = await count();
   await until(() => calls().includes('finish slowly'), 'the hire to start'); assert.equal(await count(), before); await again(); assert.equal(await hiring, 200); assert.equal(await count(), before + 1); await until(() => o.eval(() => office.workers.length === 4), 'the new worker');
 });
-test('a reload brings back the desk, terminal, form, order and unread marks', async () => {
-  await o.key('Control+Shift+ArrowUp'); await o.page.fill('textarea', 'half a thou'); await o.page.selectOption('select[name=model]', 'haiku'); await o.page.focus('textarea'); await o.key('ArrowLeft', 'ArrowLeft');
+test('a reload brings back the desk, terminal, project, order and unread marks', async () => {
+  const other = path.join(o.dir, 'projects/other'); fs.mkdirSync(path.join(other, '.git'), { recursive: true }); await again(); await o.page.reload(); await loaded();
+  await o.key('Control+Shift+ArrowUp'); await o.page.selectOption('select[name=project]', other); await o.key('Escape');
   const was = await marks(); await o.page.waitForTimeout(50); await o.page.reload(); await loaded();
   assert.equal(await o.cur(), o.ids[1]); assert.equal(await o.desk(), 1); assert.equal(await o.eval(() => office.typing), false); assert.deepEqual(await marks(), was);
-  await o.page.keyboard.type('XX'); assert.equal(await o.page.inputValue('textarea'), 'half a thXXou'); assert.equal(await o.page.inputValue('select[name=model]'), 'haiku'); await o.page.fill('textarea', ''); await o.key('Escape');
+  assert.equal(await o.page.inputValue('select[name=project]'), other); await o.page.selectOption('select[name=project]', o.project); await o.key('Escape');
   await o.key('Enter'); await o.sees(/work two/); await o.page.reload(); await loaded(); await o.sees(/work two/); await o.page.keyboard.type('?'); await o.sees(/❯ .*\?/);
   await o.key('Control+Shift+ArrowUp', 'o'); await o.page.reload(); await loaded(); assert.equal(await o.eval(() => office.room.overview), true); await o.key('o'); await o.atDesk(1);
 });
@@ -46,7 +47,7 @@ test('new page code waits for a quiet moment, then loads', async () => {
   } finally { fs.utimesSync(css, old.atime, old.mtime); }
 });
 test('a trust prompt comes back too', async () => {
-  o.setState({ untrusted: true }); await o.key('Control+Shift+ArrowUp'); await o.page.fill('textarea', 'finish trust'); await o.page.click('#hire button'); await o.page.locator('#bar b', { hasText: 'Trust this project' }).waitFor();
+  o.setState({ untrusted: true }); await o.key('Control+Shift+ArrowUp'); await o.page.click('#hire button'); await o.page.locator('#bar b', { hasText: 'Trust this project' }).waitFor();
   await o.page.reload(); await o.page.locator('#bar b', { hasText: 'Trust this project' }).waitFor(); const before = (await o.core.list()).length;
   o.setState({}); await until(async () => (await o.core.list()).length === before + 1, 'the hire'); await o.page.waitForTimeout(500); assert.equal((await o.core.list()).length, before + 1);
 });

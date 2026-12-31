@@ -19,12 +19,17 @@ test('leaving Claude by any route comes back to the worker', async () => {
 test('Ctrl+Shift+Up closes it, and room keys work again', async () => {
   await o.key('Control+Shift+ArrowUp'); await until(() => o.eval(() => !office.typing)); await o.key('Tab'); await o.atDesk(2); assert.equal(await o.screen(), '');
 });
-test('hiring from the room walks to the new desk', async () => {
-  await o.key('h'); await o.page.keyboard.type('finish now'); await o.key('Enter'); await o.atDesk(3); assert.equal((await o.core.list()).length, 4);
+test('hiring walks to the new desk and opens the terminal, ready for its task', async () => {
+  await o.key('h', 'Enter'); await o.atDesk(3); assert.equal((await o.core.list()).length, 4); await o.sees(/❯/); await o.page.keyboard.type('first task'); await o.sees(/❯ first task/); await o.key('Control+Shift+ArrowUp');
 });
-test('hiring with no prompt opens the terminal', async () => { await o.key('h', 'Enter'); await o.atDesk(4); await o.sees(/❯/); await o.key('Control+Shift+ArrowUp'); });
+test('the keys stay folded away until asked for, and leave the keyboard alone', async () => {
+  const keys = o.page.getByText('next desk'), mark = o.page.locator('#help summary'); assert.equal(await keys.isVisible(), false); await o.shot('folded');
+  await o.key('?'); assert.equal(await keys.isVisible(), true); await o.shot('unfolded'); await o.key('?'); assert.equal(await keys.isVisible(), false);
+  await mark.click(); assert.equal(await keys.isVisible(), true); await o.key('Shift+Tab'); await o.atDesk(2);
+  await o.key('Enter'); await o.sees(/❯/); await mark.click(); assert.equal(await keys.isVisible(), false); await o.page.keyboard.type('still here'); await o.sees(/still here/); await o.key('Control+Shift+ArrowUp');
+});
 test('an untrusted project asks in the page', async () => {
   o.setState({ untrusted: true }); await o.key('h', 'Enter'); await o.page.getByText('Answer Claude below').waitFor();
-  o.setState({}); await until(async () => (await o.core.list()).length === 6, 'the hire to go through');
+  o.setState({}); await until(async () => (await o.core.list()).length === 5, 'the hire to go through');
 });
 test('no page errors', () => assert.deepEqual(o.errors, []));
