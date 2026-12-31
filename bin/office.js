@@ -13,7 +13,9 @@ const HELP = `office: run Claude Code sessions as workers
   office serve [--port 4173]
                        open the browser page
   office dev [--port 4173]
-                       the same, and swap in changes to this repo as they are saved`;
+                       the same, and swap in changes to this repo as they are saved
+  office up            start "office dev" in the background if needed, and print its link
+  office down          stop it; workers keep going`;
 const { values: o, positionals: [cmd, ...rest] } = parseArgs({ allowPositionals: true, options: {
   project: { type: 'string' }, model: { type: 'string' }, port: { type: 'string' }, json: { type: 'boolean' }, standby: { type: 'boolean' }, help: { type: 'boolean', short: 'h' } } });
 
@@ -27,5 +29,7 @@ try {
   // Loaded only here, so the other commands work in a fresh tree with no node_modules.
   else if (cmd === 'serve') await (await import('../src/server/run.js')).run({ port: Number(o.port ?? 4173), standby: o.standby });
   else if (cmd === 'dev') await (await import('../src/server/dev.js')).dev({ port: Number(o.port ?? 4173) });
+  else if (cmd === 'up') console.log(await (await import('../src/server/up.js')).up({ port: Number(o.port ?? 4173) }));
+  else if (cmd === 'down') console.log((await (await import('../src/server/up.js')).down({ port: Number(o.port ?? 4173) })) ? 'Office stopped. Workers keep going.' : 'The office is not running in the background.');
   else { console.error(HELP); process.exitCode = 2; }
 } catch (e) { console.error(e.message); process.exitCode = 1; }

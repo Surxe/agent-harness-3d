@@ -8,6 +8,9 @@ a desk, and shows its real terminal on its monitor. The room grows as you hire.
     npm install
     npm start          # prints a link to open
 
+Or `node bin/office.js up` starts it in the background, unless it is already running, and prints the link. That is
+what a desktop icon should run. `office down` stops it. Its log is in `~/.local/state/agent-office/`.
+
 Hire a worker with the form, or from a shell with `node bin/office.js spawn "<prompt>"`. Inside a worker in this
 project, `/hire <task>` does the same. Claude is not told about it until you type it.
 
@@ -51,7 +54,7 @@ link, delete `~/.local/state/agent-office/token` and restart.
 
     npm run dev
 
-This is `npm start`, plus every change saved in this checkout goes live. Page changes load at a quiet moment, never
+This is `npm start` (and `office up` always runs this way), plus every change saved in this checkout goes live. Page changes load at a quiet moment, never
 while you type. Server changes start next to the running office and replace it once they are ready. Code that does
 not start is reported on the page and never replaces code that works. Changes in a worker's own tree are not live;
 to try one next to your office, run `npm run dev -- --port 4174` in that tree. It shows the same workers.

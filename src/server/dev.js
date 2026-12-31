@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from './build.js';
+import { signIn } from './up.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const LOOK_MS = 300, READY_MS = 20_000, OWN = ['src/server/dev.js', 'src/server/build.js'];
@@ -52,7 +53,7 @@ export async function dev({ port, log = console.log }) {
   const stop = async () => { if (stopping) return; stopping = true; if (live) { live.kill('SIGTERM'); await gone(live); } process.exit(0); };
   for (const sign of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sign, stop);
 
-  await apply();
+  signIn(port); await apply();
   while (!stopping) {
     await new Promise(r => setTimeout(r, LOOK_MS));
     // Act once two looks in a row agree, so a checkout or a save of many files counts as one change.
