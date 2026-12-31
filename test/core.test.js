@@ -102,3 +102,8 @@ test('a refusal for a different commit is not overridden', async () => {
   const { head } = await finished(() => `Run claude rm aaaaaaaa --discard-unpushed ${'e'.repeat(12)}@tree1`);
   assert.ok((await fire('aaaaaaaa', async () => [head])).kept);
 });
+test('desks are kept until fired, then reused lowest first', async () => {
+  for (const id of ['a1', 'a2', 'a3']) ledger.record('hired', id, { name: id }); ledger.record('fired', 'a2', { kept: 'dirty' }); ledger.record('hired', 'a4', { name: 'a4' });
+  ledger.record('fired', 'a2', { kept: null }); ledger.record('hired', 'a5', { name: 'a5' });
+  assert.deepEqual([...ledger.read().values()].map(w => w.desk), [0, null, 2, 1, 3]);
+});

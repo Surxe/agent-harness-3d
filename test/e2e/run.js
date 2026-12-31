@@ -2,25 +2,23 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { chromium } from 'playwright-core';
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'office-e2e-')), shots = process.env.OFFICE_E2E_SHOTS;
 process.env.OFFICE_STATE_DIR = path.join(tmp, 'state'); process.env.OFFICE_PROJECT = process.env.OFFICE_E2E_PROJECT ?? process.cwd();
-const { serve } = await import('../../src/server/index.js'); const core = await import('../../src/core/workers.js'); const { homeTree } = await import('../../src/core/trees.js');
+const { launch } = await import('../page/office.js'); const { serve } = await import('../../src/server/index.js'); const core = await import('../../src/core/workers.js'); const { homeTree } = await import('../../src/core/trees.js');
 
-const cache = path.join(os.homedir(), '.cache/ms-playwright');
-const executablePath = process.env.CHROME ?? fs.readdirSync(cache).filter(d => /^chromium-\d+$/.test(d)).sort().reverse().flatMap(d => fs.readdirSync(path.join(cache, d)).map(s => path.join(cache, d, s, 'chrome'))).find(fs.existsSync);
 let failed = 0; const t0 = Date.now(), hired = [];
 const ok = (name, pass, extra = '') => { if (!pass) failed++; console.log(`${pass ? 'PASS' : 'FAIL'}  ${name}${extra ? `  (${extra})` : ''}`); return pass; };
 const until = async (fn, ms = 20_000) => { const end = Date.now() + ms; for (;;) { const v = await fn(); if (v) return v; if (Date.now() > end) return null; await new Promise(r => setTimeout(r, 100)); } };
 
-let office = await serve({ port: 0, log: () => {} }); const browser = await chromium.launch({ executablePath });
-const page = await browser.newPage({ viewport: { width: 1280, height: 760 } }); page.on('pageerror', e => ok('no page errors', false, e.message));
+let office = await serve({ port: 0, log: () => {} }); const browser = await launch();
+const page = await browser.newPage({ viewport: { width: 1280, height: 760 } }); await page.addInitScript(() => { localStorage.motion ??= 'instant'; }); page.on('pageerror', e => ok('no page errors', false, e.message));
 const base = new URL(office.link).origin;
 const screen = () => page.evaluate(() => office.panes.get(office.cur)?.text() ?? '');
 const sees = (re, ms) => until(async () => re.test(await screen()), ms);
 const status = (id, want, ms = 40_000) => until(() => page.evaluate(([i, s]) => office.workers.find(w => w.id === i && w.status === s), [id, want]), ms);
-const pick = async id => { await page.click(`nav [data-id="${id}"]`); return sees(/\S/); };
-const hire = async (prompt, permissionMode) => { const r = await page.evaluate(b => fetch('/api/hire', { method: 'POST', body: JSON.stringify(b) }).then(x => x.json()), { prompt, permissionMode, model: 'haiku', project: process.env.OFFICE_PROJECT }); if (!r.id) throw new Error(r.error); hired.push(r.id); return r.id; };
+const pick = async id => { await page.click(`nav [data-id="${id}"]`); return openTerm(); };
+const openTerm = async () => { await until(() => page.evaluate(() => office.cur && !office.room.moving)); if (!(await page.evaluate(() => office.typing))) await page.keyboard.press('Enter'); return sees(/\S/); };
+const hire = async (prompt, permissionMode) => { const r = await page.evaluate(b => fetch('/api/hire', { method: 'POST', body: JSON.stringify(b) }).then(x => x.json()), { prompt, permissionMode, model: 'haiku', project: await page.locator('select[name=project]').inputValue() }); if (!r.id) throw new Error(r.error); hired.push(r.id); return r.id; };
 
 try {
   ok('page refuses requests without the token', (await fetch(base)).status === 403);
@@ -62,9 +60,9 @@ try {
   const first = await page.evaluate(() => office.cur); let s = Date.now(); await page.keyboard.press('Control+Shift+ArrowRight');
   await page.waitForFunction(id => office.cur !== id, first); await sees(/\S/); ok('the swap shortcut works inside a terminal', true, `${Date.now() - s} ms to a worker already opened`);
   await page.keyboard.press('Control+z'); await page.waitForTimeout(300); ok('Ctrl+Z rejoins the worker', await until(async () => (await page.evaluate(() => office.panes.get(office.cur).ws?.readyState === 1)) && /[❯>]/.test(await screen()), 8000));
-  s = Date.now(); await page.reload(); await page.waitForFunction(() => window.office?.cur); ok('workers survive a page refresh', await sees(/[❯>]/), `${Date.now() - s} ms to a usable terminal`);
+  s = Date.now(); await page.reload(); await page.waitForFunction(() => window.office?.cur); await openTerm(); ok('workers survive a page refresh', await sees(/[❯>]/), `${Date.now() - s} ms to a usable terminal`);
 
-  office.close(); office = await serve({ port: 0, log: () => {} }); await page.goto(office.link); await page.waitForFunction(() => window.office?.cur);
+  office.close(); office = await serve({ port: 0, log: () => {} }); await page.goto(office.link); await page.waitForFunction(() => window.office?.cur); await openTerm();
   ok('workers survive a server restart', (await page.evaluate(() => office.workers.length)) === 4 && !!(await sees(/[❯>]/)));
 
   if (homes.length) {
@@ -72,6 +70,8 @@ try {
     ok('a worker can move to a second tree', fs.existsSync(second) && fs.existsSync(home)); const { kept } = await core.fire(mover);
     ok('firing it removes both trees', !kept && !fs.existsSync(second) && !fs.existsSync(home), kept ?? '');
   }
+  ok('monitors show real screens nobody has opened', await until(() => page.evaluate(() => office.room.debug.screens.length >= office.workers.length), 15_000));
+  await page.keyboard.press('Control+Shift+ArrowUp'); if (shots) { await page.waitForTimeout(500); await page.screenshot({ path: path.join(shots, 'real-room.png') }); }
   await pick(typist); page.once('dialog', d => d.dismiss()); await page.click('#fire'); ok('firing ends the worker', await until(async () => !(await core.list()).some(w => w.id === typist)), await page.textContent('#error'));
 } catch (e) { ok('run completed', false, e.stack.split('\n').slice(0, 3).join(' ')); if (shots) await page.screenshot({ path: path.join(shots, 'failure.png') }).catch(() => {}); console.log((await screen().catch(() => '')).split('\n').filter(Boolean).slice(-14).join('\n')); }
 for (const w of await core.list()) if (hired.includes(w.id)) { const { kept } = await core.fire(w.id); if (kept) ok(`${w.name} was cleaned up`, false, kept); }

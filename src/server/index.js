@@ -11,6 +11,7 @@ import { CLAUDE, cleanEnv } from '../core/claude.js';
 import { listProjects } from '../core/projects.js';
 import { trim } from '../core/trim.js';
 import { fire, hire, list } from '../core/workers.js';
+import { Screens } from './screens.js';
 
 const DIST = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../dist');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css' };
@@ -26,6 +27,8 @@ export async function serve({ port = 4173, log = console.log } = {}) {
     return same(req.headers.cookie?.match(new RegExp(`(?:^|; )${cookie}=([^;]+)`))?.[1]);
   };
   const watchers = new Set();
+  const tell = m => { const s = JSON.stringify(m); for (const ws of watchers) if (!ws.hidden) ws.send(s); };
+  const screens = new Screens({ workers: () => (([...watchers].some(ws => !ws.hidden)) ? JSON.parse(last) : []), onScreen: (id, screen) => tell({ screen: { id, ...screen } }) });
   let last = '[]', projects = await listProjects();
 
   const server = http.createServer(async (req, res) => {
@@ -62,25 +65,26 @@ export async function serve({ port = 4173, log = console.log } = {}) {
     if (!allowed(req, true)) return socket.end('HTTP/1.1 403 Forbidden\r\n\r\n');
     wss.handleUpgrade(req, socket, head, ws => {
       const url = new URL(req.url, 'http://local'), [, kind, id] = url.pathname.split('/');
-      if (kind === 'events') { watchers.add(ws); ws.on('close', () => watchers.delete(ws)); push(ws); return refresh().catch(() => {}); }
-      if (kind === 'attach' && /^[0-9a-f]{8}$/.test(id)) return terminal(ws, url, ['attach', id], process.cwd());
+      if (kind === 'events') { watchers.add(ws); ws.on('close', () => watchers.delete(ws)); push(ws); for (const [id, s] of screens.latest) ws.send(JSON.stringify({ screen: { id, ...s } })); ws.on('message', m => { const was = ws.hidden; ws.hidden = !!JSON.parse(m).hidden; if (was && !ws.hidden) { push(ws); for (const [id, s] of screens.latest) ws.send(JSON.stringify({ screen: { id, ...s } })); } }); return refresh().catch(() => {}); }
+      if (kind === 'attach' && /^[0-9a-f]{8}$/.test(id)) return terminal(ws, url, ['attach', id], process.cwd(), id);
       // Claude's own trust prompt, answered by the person at the keyboard.
       if (kind === 'trust' && projects.includes(url.searchParams.get('project'))) return terminal(ws, url, [], url.searchParams.get('project'));
       ws.close(4004, 'Unknown terminal');
     });
   });
-  function terminal(ws, url, args, cwd) {
+  function terminal(ws, url, args, cwd, id) {
     const size = (v, d) => Math.min(500, Math.max(2, Number(v) || d));
     const term = pty.spawn(CLAUDE, args, { name: 'xterm-256color', cwd, env: { ...cleanEnv(), COLORTERM: 'truecolor' }, cols: size(url.searchParams.get('cols'), 100), rows: size(url.searchParams.get('rows'), 30), encoding: null });
-    let open = true;
+    let open = true; if (id) screens.attached(id, term);
     term.onData(d => { ws.send(d); if (ws.bufferedAmount > 1 << 20) { term.pause(); const t = setInterval(() => { if (ws.bufferedAmount < 1 << 18) { clearInterval(t); if (open) term.resume(); } }, 20); } });
     term.onExit(() => { open = false; ws.close(4000, 'Terminal closed'); });
     ws.on('message', m => { if (!open) return; const { d, cols, rows } = JSON.parse(m); if (d !== undefined) term.write(d); else term.resize(size(cols, 100), size(rows, 30)); });
+    ws.on('close', () => { if (id) screens.detached(id, term); });
     // Closing the viewer only detaches. The session belongs to Claude's background service.
     ws.on('close', () => { if (open) term.kill('SIGHUP'); });
   }
 
   await new Promise((ok, bad) => server.once('error', bad).listen(port, '127.0.0.1', ok));
   const link = `http://127.0.0.1:${server.address().port}/?token=${token}`; log(`Office open: ${link}`);
-  return { link, close: () => { clearInterval(poll); clearInterval(trimmer); wss.clients.forEach(c => c.terminate()); server.close(); } };
+  return { link, close: () => { clearInterval(poll); clearInterval(trimmer); screens.stop(); wss.clients.forEach(c => c.terminate()); server.close(); } };
 }
