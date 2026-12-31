@@ -1,0 +1,104 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { beforeEach, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+process.env.OFFICE_CLAUDE = path.join(HERE, 'fake-claude.js');
+const { fire, hire, list } = await import('../src/core/workers.js');
+const { trim } = await import('../src/core/trim.js');
+const { mergedCommit } = await import('../src/core/merged.js');
+const ledger = await import('../src/core/ledger.js');
+
+let dir, repo;
+const set = s => fs.writeFileSync(path.join(dir, 'state.json'), JSON.stringify(s));
+const calls = () => fs.readFileSync(path.join(dir, 'calls'), 'utf8').trim().split('\n').map(l => JSON.parse(l));
+const git = (...a) => execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@localhost', ...a], { encoding: 'utf8' }).trim();
+beforeEach(() => {
+  dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'office-'))); repo = path.join(dir, 'repo');
+  process.env.FAKE = dir; process.env.OFFICE_STATE_DIR = path.join(dir, 'state'); set({ nextId: 'aaaaaaaa' });
+  fs.mkdirSync(repo); git('init', '-q', '-b', 'main'); git('commit', '-q', '--allow-empty', '-m', 'start');
+});
+
+test('a worker in a git project gets its own tree and does not inherit the hiring session', async () => {
+  process.env.CLAUDE_CODE_SESSION_ID = 'parent';
+  const w = await hire({ project: repo, prompt: '--looks-like-a-flag' }); delete process.env.CLAUDE_CODE_SESSION_ID;
+  const [c] = calls();
+  assert.equal(c.args[c.args.indexOf('--worktree') + 1], w.name); assert.deepEqual(c.args.slice(-2), ['--', '--looks-like-a-flag']);
+  assert.equal(c.cwd, repo); assert.equal(c.session, null);
+});
+test('hiring from inside a tree uses the main checkout', async () => {
+  git('worktree', 'add', '-q', path.join(repo, 'wt')); assert.equal((await hire({ project: path.join(repo, 'wt') })).project, repo);
+});
+test('a plain folder gets no tree', async () => { await hire({ project: dir }); assert.ok(!calls()[0].args.includes('--worktree')); });
+test('an untrusted project is reported and not recorded', async () => {
+  set({ untrusted: true }); await assert.rejects(hire({ project: repo }), e => e.untrusted); assert.equal(ledger.read().size, 0);
+});
+test('workers hired at the same moment get different names', async () => {
+  const names = (await Promise.all(Array.from({ length: 20 }, () => hire({ project: repo })))).map(w => w.name); assert.equal(new Set(names).size, 20);
+});
+test('a refused hire gives its name back', async () => {
+  set({ untrusted: true }); await assert.rejects(hire({ project: repo })); set({ nextId: 'aaaaaaaa' }); assert.equal((await hire({ project: repo })).name, 'boris');
+});
+test('a hired worker shows who hired it', async () => {
+  await hire({ project: repo }); set({ nextId: 'bbbbbbbb' }); await hire({ project: repo, parent: 'aaaaaaaa-1111-2222' });
+  assert.equal((await list())[1].parentName, 'boris');
+});
+test('firing stops first, then removes', async () => {
+  await hire({ project: repo }); assert.equal((await fire('aaaaaaaa')).kept, null);
+  assert.deepEqual(calls().map(c => c.args[0]).filter(a => a === 'stop' || a === 'rm'), ['stop', 'rm']); assert.deepEqual(await list(), []);
+});
+test('unsaved work keeps the tree, and trim retries later', async () => {
+  await hire({ project: repo }); set({ refuse: 'kept: uncommitted changes' }); assert.match((await fire('aaaaaaaa')).kept, /uncommitted/);
+  assert.equal((await list())[0].status, 'fired'); assert.deepEqual(await trim(), []);
+  set({}); assert.deepEqual(await trim(), ['boris']); assert.deepEqual(await list(), []);
+});
+
+// Leaves the tree a worker was hired into on disk, as Claude does when the worker moved to another one.
+async function movedAway() {
+  const w = await hire({ project: repo }), dir = path.join(repo, '.claude/worktrees', w.name);
+  const bare = path.join(path.dirname(repo), 'remote.git'); execFileSync('git', ['init', '-q', '--bare', bare]); git('remote', 'add', 'origin', bare); git('push', '-q', 'origin', 'main');
+  git('worktree', 'add', '-q', '-b', `worktree-${w.name}`, dir); return dir;
+}
+test('the tree a worker was hired into goes too, even if it moved to another one', async () => {
+  const home = await movedAway(); assert.equal((await fire('aaaaaaaa')).kept, null);
+  assert.ok(!fs.existsSync(home)); assert.equal(git('branch', '--list', 'worktree-*'), '');
+});
+test('work left in that tree is kept until it is safe', async () => {
+  const home = await movedAway(), note = path.join(home, 'note.txt'); fs.writeFileSync(note, 'x');
+  assert.match((await fire('aaaaaaaa')).kept, /uncommitted/);
+  execFileSync('git', ['-C', home, 'add', '.']); execFileSync('git', ['-C', home, '-c', 'user.name=t', '-c', 'user.email=t@localhost', 'commit', '-qm', 'note']);
+  assert.deepEqual(await trim(), []); assert.match(git('branch', '--list', 'worktree-*'), /boris/);
+  git('push', '-q', 'origin', 'worktree-boris'); assert.deepEqual(await trim(), ['boris']); assert.ok(!fs.existsSync(home));
+});
+test('a tree another session is using is kept', async () => {
+  const home = await movedAway(); set({ agents: [{ id: 'cccccccc', pid: 1, cwd: home }] }); assert.match((await fire('aaaaaaaa')).kept, /another session/); assert.ok(fs.existsSync(home));
+});
+
+async function finished(refuse) {
+  const tree = path.join(repo, 'wt'); await hire({ project: repo }); git('worktree', 'add', '-q', '-b', 'work', tree);
+  execFileSync('git', ['-C', tree, '-c', 'user.name=t', '-c', 'user.email=t@localhost', 'commit', '-q', '--allow-empty', '-m', 'work']);
+  const head = execFileSync('git', ['-C', tree, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+  set({ agents: [{ id: 'aaaaaaaa', state: 'done', cwd: tree }], refuse: refuse?.(head) }); return { tree, head };
+}
+test('a finished worker stays at its desk after its pull request is merged', async () => {
+  const { head } = await finished(); assert.deepEqual(await trim({ lookup: async () => [head] }), []);
+  assert.equal((await list())[0].status, 'done'); assert.ok(!calls().some(c => c.args[0] === 'rm'));
+});
+test('firing after a squash merge removes the tree', async () => {
+  const { head } = await finished(h => `Unpushed commits. Run claude rm aaaaaaaa --discard-unpushed ${h.slice(0, 12)}@tree1`);
+  assert.equal((await fire('aaaaaaaa', async () => [head])).kept, null); assert.ok(calls().some(c => c.args.includes('--discard-unpushed')));
+});
+test('unmerged or newer work is never discarded', async () => {
+  const { tree, head } = await finished(h => `Run claude rm aaaaaaaa --discard-unpushed ${h.slice(0, 12)}@tree1`);
+  assert.match((await fire('aaaaaaaa', async () => ['f'.repeat(40)])).kept, /discard-unpushed/);
+  fs.writeFileSync(path.join(tree, 'new.txt'), 'x'); assert.equal(await mergedCommit(tree, async () => [head]), null);
+  assert.ok(!calls().some(c => c.args.includes('--discard-unpushed')));
+});
+test('a refusal for a different commit is not overridden', async () => {
+  const { head } = await finished(() => `Run claude rm aaaaaaaa --discard-unpushed ${'e'.repeat(12)}@tree1`);
+  assert.ok((await fire('aaaaaaaa', async () => [head])).kept);
+});

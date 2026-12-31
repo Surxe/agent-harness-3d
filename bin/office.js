@@ -1,0 +1,28 @@
+#!/usr/bin/env node
+import { parseArgs } from 'node:util';
+import { fire, hire, list } from '../src/core/workers.js';
+import { trim } from '../src/core/trim.js';
+
+const HELP = `office: run Claude Code sessions as workers
+
+  office spawn [--project <path>] [--model <name>] "<prompt>"
+                       start a worker in its own tree (project: this one)
+  office list [--json] show workers
+  office fire <id>     end a worker; its tree goes too unless it holds unsaved work
+  office trim          retry trees kept from fired workers (serve does this for you)
+  office serve [--port 4173]
+                       open the browser page`;
+const { values: o, positionals: [cmd, ...rest] } = parseArgs({ allowPositionals: true, options: {
+  project: { type: 'string' }, model: { type: 'string' }, port: { type: 'string' }, json: { type: 'boolean' }, help: { type: 'boolean', short: 'h' } } });
+
+try {
+  if (o.help || !cmd) console.log(HELP);
+  // Inside a worker, this variable names the session doing the hiring.
+  else if (cmd === 'spawn') { const w = await hire({ project: o.project, model: o.model, prompt: rest.join(' '), parent: process.env.CLAUDE_CODE_SESSION_ID ?? null }); console.log(`${w.name} hired in ${w.project} (${w.id})`); }
+  else if (cmd === 'list') { const all = await list(); console.log(o.json ? JSON.stringify(all, null, 2) : all.map(w => `${w.id}  ${w.status.padEnd(8)} ${w.name.padEnd(9)} ${w.prompt.slice(0, 60)}${w.parentName ? `  (hired by ${w.parentName})` : ''}`).join('\n') || 'No workers'); }
+  else if (cmd === 'fire') { const r = await fire(rest[0]); console.log(r.kept ? `Session ended. Tree kept:\n${r.kept}` : 'Session ended and tree removed'); }
+  else if (cmd === 'trim') { const gone = await trim(); console.log(gone.length ? `Trimmed ${gone.join(', ')}` : 'Nothing to trim'); }
+  // Loaded only here, so the other commands work in a fresh tree with no node_modules.
+  else if (cmd === 'serve') await (await import('../src/server/index.js')).serve({ port: Number(o.port ?? 4173) });
+  else { console.error(HELP); process.exitCode = 2; }
+} catch (e) { console.error(e.message); process.exitCode = 1; }

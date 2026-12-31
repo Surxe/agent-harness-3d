@@ -1,0 +1,48 @@
+// The only file that runs the Claude CLI. A home-server host would get its own version of this.
+import { execFile } from 'node:child_process';
+
+export const CLAUDE = process.env.OFFICE_CLAUDE ?? 'claude';
+
+// A worker must not inherit the identity of the session that happened to start it.
+const PER_SESSION = ['CLAUDECODE', 'CLAUDE_CODE_SESSION_ID', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_CHILD_SESSION', 'CLAUDE_JOB_DIR'];
+export function cleanEnv(env = process.env) {
+  const out = { ...env };
+  for (const key of PER_SESSION) delete out[key];
+  return out;
+}
+
+export class ClaudeError extends Error {}
+
+export function run(args, { cwd, timeout = 60_000 } = {}) {
+  return new Promise((resolve, reject) => {
+    execFile(CLAUDE, args, { cwd, env: cleanEnv(), timeout, maxBuffer: 16 << 20 }, (err, stdout, stderr) => {
+      if (!err) return resolve(stdout);
+      const text = `${stdout}\n${stderr}`.trim() || err.message;
+      const error = new ClaudeError(text);
+      error.untrusted = /workspace not trusted/i.test(text);
+      reject(error);
+    });
+  });
+}
+
+export const list = async () => JSON.parse(await run(['agents', '--json', '--all']));
+// `claude stop` returns before the process is gone, and a live process still locks its tree.
+export async function stop(id) {
+  const pid = (await list()).find(s => s.id === id)?.pid;
+  await run(['stop', id]);
+  for (let i = 0; pid && i < 100 && alive(pid); i++) await new Promise(r => setTimeout(r, 100));
+}
+const alive = pid => { try { process.kill(pid, 0); return true; } catch { return false; } };
+export const remove = (id, extra = []) => run(['rm', id, ...extra]);
+
+export async function startBackground({ cwd, name, tree, model, permissionMode, prompt }) {
+  const args = ['--bg', '--name', name];
+  if (tree) args.push('--worktree', name);
+  if (model) args.push('--model', model);
+  if (permissionMode) args.push('--permission-mode', permissionMode);
+  if (prompt) args.push('--', prompt);
+  const out = await run(args, { cwd });
+  const id = out.match(/backgrounded\s*·\s*([0-9a-f]{8})/)?.[1];
+  if (!id) throw new ClaudeError(`Claude started, but its id was not in the output:\n${out}`);
+  return id;
+}

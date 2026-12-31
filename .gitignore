@@ -1,0 +1,8 @@
+# Private working notes, research and mockups
+personal/
+
+node_modules/
+dist/
+
+# Worker trees, created by Claude Code
+.claude/worktrees/

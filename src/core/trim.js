@@ -1,0 +1,13 @@
+// Retries trees that were kept when their worker was fired. A worker only ever leaves when someone fires it.
+import * as ledger from './ledger.js';
+import { list, release } from './workers.js';
+
+export async function trim({ lookup } = {}) {
+  const gone = [];
+  for (const w of await list()) {
+    if (w.status !== 'fired' || (await release(w.id, lookup))) continue;
+    ledger.record('fired', w.id, { kept: null });
+    gone.push(w.name);
+  }
+  return gone;
+}
