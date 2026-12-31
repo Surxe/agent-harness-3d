@@ -3,22 +3,23 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import * as claude from './claude.js';
+import { mergedCommit } from './merged.js';
 import { git } from './projects.js';
 
 export const homeTree = w => path.join(w.project, '.claude/worktrees', w.name);
 
 // Returns why the tree was kept, or null once it is gone. Never discards work.
-export async function removeHome(w) {
+export async function removeHome(w, lookup) {
   const dir = homeTree(w);
   if (!w.tree || !fs.existsSync(dir)) return null;
   const inside = s => s.id !== w.id && s.pid && (s.cwd === dir || s.cwd?.startsWith(dir + path.sep));
   if ((await claude.list()).some(inside)) return `Tree kept: another session is using ${dir}`;
   try {
     if (await git(dir, 'status', '--porcelain')) return `Tree kept: uncommitted changes in ${dir}`;
-    if (await git(dir, 'rev-list', '-1', 'HEAD', '--not', '--remotes')) return `Tree kept: commits in ${dir} are not pushed`;
+    if ((await git(dir, 'rev-list', '-1', 'HEAD', '--not', '--remotes')) && !(await mergedCommit(dir, lookup))) return `Tree kept: commits in ${dir} are not pushed`;
     const branch = await git(dir, 'rev-parse', '--abbrev-ref', 'HEAD');
     await git(w.project, 'worktree', 'remove', dir);
-    // Only the branch made for this tree. Its commits are on the remote, checked above.
+    // Only the branch made for this tree. Its commits are pushed or merged, checked above.
     if (branch === `worktree-${w.name}`) await git(w.project, 'branch', '-D', branch);
     return null;
   } catch (e) { return `Tree kept: ${e.message}`; }

@@ -9,7 +9,7 @@ const HELP = `office: run Claude Code sessions as workers
                        start a worker in its own tree (project: this one)
   office list [--json] show workers
   office fire <id>     end a worker; its tree goes too unless it holds unsaved work
-  office trim          clear trees whose work is merged (serve does this for you)
+  office trim          retry trees kept from fired workers (serve does this for you)
   office serve [--port 4173]
                        open the browser page`;
 const { values: o, positionals: [cmd, ...rest] } = parseArgs({ allowPositionals: true, options: {

@@ -9,7 +9,8 @@ import { fileURLToPath } from 'node:url';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 process.env.OFFICE_CLAUDE = path.join(HERE, 'fake-claude.js');
 const { fire, hire, list } = await import('../src/core/workers.js');
-const { mergedCommit, trim } = await import('../src/core/trim.js');
+const { trim } = await import('../src/core/trim.js');
+const { mergedCommit } = await import('../src/core/merged.js');
 const ledger = await import('../src/core/ledger.js');
 
 let dir, repo;
@@ -83,18 +84,21 @@ async function finished(refuse) {
   const head = execFileSync('git', ['-C', tree, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
   set({ agents: [{ id: 'aaaaaaaa', state: 'done', cwd: tree }], refuse: refuse?.(head) }); return { tree, head };
 }
-test('merged work is trimmed, even after a squash merge', async () => {
-  const { head } = await finished(h => `Unpushed commits. Run claude rm aaaaaaaa --discard-unpushed ${h.slice(0, 12)}@tree1`);
-  assert.deepEqual(await trim({ lookup: async () => [head] }), ['boris']); assert.ok(calls().at(-1).args.includes('--discard-unpushed'));
+test('a finished worker stays at its desk after its pull request is merged', async () => {
+  const { head } = await finished(); assert.deepEqual(await trim({ lookup: async () => [head] }), []);
+  assert.equal((await list())[0].status, 'done'); assert.ok(!calls().some(c => c.args[0] === 'rm'));
 });
-test('unmerged, newer, dirty or open work is never trimmed', async () => {
-  const { tree, head } = await finished();
-  assert.deepEqual(await trim({ lookup: async () => [] }), []); assert.deepEqual(await trim({ lookup: async () => ['f'.repeat(40)] }), []);
-  assert.deepEqual(await trim({ lookup: async () => [head], inUse: () => true }), []);
+test('firing after a squash merge removes the tree', async () => {
+  const { head } = await finished(h => `Unpushed commits. Run claude rm aaaaaaaa --discard-unpushed ${h.slice(0, 12)}@tree1`);
+  assert.equal((await fire('aaaaaaaa', async () => [head])).kept, null); assert.ok(calls().some(c => c.args.includes('--discard-unpushed')));
+});
+test('unmerged or newer work is never discarded', async () => {
+  const { tree, head } = await finished(h => `Run claude rm aaaaaaaa --discard-unpushed ${h.slice(0, 12)}@tree1`);
+  assert.match((await fire('aaaaaaaa', async () => ['f'.repeat(40)])).kept, /discard-unpushed/);
   fs.writeFileSync(path.join(tree, 'new.txt'), 'x'); assert.equal(await mergedCommit(tree, async () => [head]), null);
-  assert.ok(!calls().some(c => c.args[0] === 'rm'));
+  assert.ok(!calls().some(c => c.args.includes('--discard-unpushed')));
 });
 test('a refusal for a different commit is not overridden', async () => {
   const { head } = await finished(() => `Run claude rm aaaaaaaa --discard-unpushed ${'e'.repeat(12)}@tree1`);
-  assert.deepEqual(await trim({ lookup: async () => [head] }), []);
+  assert.ok((await fire('aaaaaaaa', async () => [head])).kept);
 });

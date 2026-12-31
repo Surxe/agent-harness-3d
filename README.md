@@ -20,8 +20,8 @@ Local commits and uncommitted files are not in it. There is no cleanup command t
 
 - Firing a worker removes the tree it was hired into and the one it is in. A tree with unsaved work is kept and
   shown in the list. If it moved through more than two trees, the ones in between stay.
-- When a finished worker's pull request has been merged and nothing newer is in its tree, both are removed.
-  This is checked every five minutes, except while that worker is open in the page.
+- A kept tree is checked every five minutes, and goes once its work is pushed or its pull request is merged.
+- A worker never leaves by itself, even after its pull request is merged. It stays until you fire it.
 
 ## Layout
 

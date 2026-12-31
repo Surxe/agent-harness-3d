@@ -25,7 +25,7 @@ export async function serve({ port = 4173, log = console.log } = {}) {
     if (needOrigin && req.headers.origin !== `http://${req.headers.host}`) return false;
     return same(req.headers.cookie?.match(new RegExp(`(?:^|; )${cookie}=([^;]+)`))?.[1]);
   };
-  const viewers = new Map(), watchers = new Set();
+  const watchers = new Set();
   let last = '[]', projects = await listProjects();
 
   const server = http.createServer(async (req, res) => {
@@ -54,7 +54,7 @@ export async function serve({ port = 4173, log = console.log } = {}) {
   async function refresh() { const now = JSON.stringify(await list()); if (now !== last) { last = now; watchers.forEach(push); } }
   let polling = false;
   const poll = setInterval(async () => { if (polling || !watchers.size) return; polling = true; try { await refresh(); } catch (e) { log(`Could not read sessions: ${e.message}`); } polling = false; }, POLL_MS);
-  const sweep = async () => { try { const gone = await trim({ inUse: id => viewers.has(id) }); if (gone.length) { log(`Trimmed: ${gone.join(', ')}`); await refresh(); } } catch (e) { log(`Trim failed: ${e.message}`); } };
+  const sweep = async () => { try { const gone = await trim(); if (gone.length) { log(`Trimmed: ${gone.join(', ')}`); await refresh(); } } catch (e) { log(`Trim failed: ${e.message}`); } };
   const trimmer = setInterval(sweep, TRIM_MS); sweep();
 
   const wss = new WebSocketServer({ noServer: true, maxPayload: 1 << 20 });
@@ -63,21 +63,21 @@ export async function serve({ port = 4173, log = console.log } = {}) {
     wss.handleUpgrade(req, socket, head, ws => {
       const url = new URL(req.url, 'http://local'), [, kind, id] = url.pathname.split('/');
       if (kind === 'events') { watchers.add(ws); ws.on('close', () => watchers.delete(ws)); push(ws); return refresh().catch(() => {}); }
-      if (kind === 'attach' && /^[0-9a-f]{8}$/.test(id)) return terminal(ws, url, ['attach', id], process.cwd(), id);
+      if (kind === 'attach' && /^[0-9a-f]{8}$/.test(id)) return terminal(ws, url, ['attach', id], process.cwd());
       // Claude's own trust prompt, answered by the person at the keyboard.
       if (kind === 'trust' && projects.includes(url.searchParams.get('project'))) return terminal(ws, url, [], url.searchParams.get('project'));
       ws.close(4004, 'Unknown terminal');
     });
   });
-  function terminal(ws, url, args, cwd, id) {
+  function terminal(ws, url, args, cwd) {
     const size = (v, d) => Math.min(500, Math.max(2, Number(v) || d));
     const term = pty.spawn(CLAUDE, args, { name: 'xterm-256color', cwd, env: { ...cleanEnv(), COLORTERM: 'truecolor' }, cols: size(url.searchParams.get('cols'), 100), rows: size(url.searchParams.get('rows'), 30), encoding: null });
-    let open = true; if (id) viewers.set(id, (viewers.get(id) ?? 0) + 1);
+    let open = true;
     term.onData(d => { ws.send(d); if (ws.bufferedAmount > 1 << 20) { term.pause(); const t = setInterval(() => { if (ws.bufferedAmount < 1 << 18) { clearInterval(t); if (open) term.resume(); } }, 20); } });
     term.onExit(() => { open = false; ws.close(4000, 'Terminal closed'); });
     ws.on('message', m => { if (!open) return; const { d, cols, rows } = JSON.parse(m); if (d !== undefined) term.write(d); else term.resize(size(cols, 100), size(rows, 30)); });
     // Closing the viewer only detaches. The session belongs to Claude's background service.
-    ws.on('close', () => { if (id) { const n = viewers.get(id) - 1; n ? viewers.set(id, n) : viewers.delete(id); } if (open) term.kill('SIGHUP'); });
+    ws.on('close', () => { if (open) term.kill('SIGHUP'); });
   }
 
   await new Promise((ok, bad) => server.once('error', bad).listen(port, '127.0.0.1', ok));

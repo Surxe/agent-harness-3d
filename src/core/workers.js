@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import * as claude from './claude.js';
 import * as ledger from './ledger.js';
+import { mergedCommit } from './merged.js';
 import { defaultProject, git, resolveProject } from './projects.js';
 import { removeHome } from './trees.js';
 
@@ -46,16 +47,26 @@ export async function list() {
 }
 
 // Ends the session, then removes its trees if nothing in them would be lost.
-export async function fire(id) {
+export async function fire(id, lookup) {
   if (!ledger.read().has(id)) throw new Error(`No worker with id ${id}`);
   await claude.stop(id).catch(() => {}); // Already stopped is fine; release() reports anything that matters.
-  const kept = await release(id);
+  const kept = await release(id, lookup);
   ledger.record('fired', id, { kept });
   return { id, kept };
 }
 
 // Returns why something was kept, or null once the session and its trees are gone.
-export async function release(id, extra) {
-  try { await claude.remove(id, extra); } catch (e) { if (!/no (session|job) matching/i.test(e.message)) return e.message; }
-  return removeHome(ledger.read().get(id));
+export async function release(id, lookup) {
+  const w = ledger.read().get(id), gone = e => /no (session|job) matching/i.test(e.message);
+  const cwd = (await claude.list()).find(s => s.id === id)?.cwd;
+  try { await claude.remove(id); } catch (e) {
+    if (!gone(e)) {
+      // Claude cannot tell that a squash-merged branch is safe. We can, but only for that exact commit.
+      const offer = e.message.match(/--discard-unpushed\s+(([0-9a-f]{7,40})@\S+)/);
+      const head = offer && w.tree && cwd && (await mergedCommit(cwd, lookup).catch(() => null));
+      if (!head?.startsWith(offer[2])) return e.message;
+      try { await claude.remove(id, ['--discard-unpushed', offer[1]]); } catch (again) { if (!gone(again)) return again.message; }
+    }
+  }
+  return removeHome(w, lookup);
 }
