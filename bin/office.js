@@ -11,9 +11,11 @@ const HELP = `office: run Claude Code sessions as workers
   office fire <id>     end a worker; its tree goes too unless it holds unsaved work
   office trim          retry trees kept from fired workers (serve does this for you)
   office serve [--port 4173]
-                       open the browser page`;
+                       open the browser page
+  office dev [--port 4173]
+                       the same, and swap in changes to this repo as they are saved`;
 const { values: o, positionals: [cmd, ...rest] } = parseArgs({ allowPositionals: true, options: {
-  project: { type: 'string' }, model: { type: 'string' }, port: { type: 'string' }, json: { type: 'boolean' }, help: { type: 'boolean', short: 'h' } } });
+  project: { type: 'string' }, model: { type: 'string' }, port: { type: 'string' }, json: { type: 'boolean' }, standby: { type: 'boolean' }, help: { type: 'boolean', short: 'h' } } });
 
 try {
   if (o.help || !cmd) console.log(HELP);
@@ -23,6 +25,7 @@ try {
   else if (cmd === 'fire') { const r = await fire(rest[0]); console.log(r.kept ? `Session ended. Tree kept:\n${r.kept}` : 'Session ended and tree removed'); }
   else if (cmd === 'trim') { const gone = await trim(); console.log(gone.length ? `Trimmed ${gone.join(', ')}` : 'Nothing to trim'); }
   // Loaded only here, so the other commands work in a fresh tree with no node_modules.
-  else if (cmd === 'serve') await (await import('../src/server/index.js')).serve({ port: Number(o.port ?? 4173) });
+  else if (cmd === 'serve') await (await import('../src/server/run.js')).run({ port: Number(o.port ?? 4173), standby: o.standby });
+  else if (cmd === 'dev') await (await import('../src/server/dev.js')).dev({ port: Number(o.port ?? 4173) });
   else { console.error(HELP); process.exitCode = 2; }
 } catch (e) { console.error(e.message); process.exitCode = 1; }

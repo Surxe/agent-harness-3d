@@ -27,7 +27,7 @@ export async function start({ prompts = [], motion = 'instant', query = '', gpu 
   Object.assign(process.env, { FAKE: dir, OFFICE_CLAUDE: path.join(HERE, '../fake-claude.js'), OFFICE_STATE_DIR: path.join(dir, 'state'), OFFICE_PROJECT: project, XDG_CONFIG_HOME: path.join(dir, 'config') });
   const core = await import('../../src/core/workers.js'), { serve } = await import('../../src/server/index.js');
   const ids = []; for (const p of prompts) ids.push((await core.hire({ prompt: p })).id);
-  const server = await serve({ port: 0, log: () => {} }), browser = await launch(gpu), page = await browser.newPage({ viewport: { width: 1280, height: 760 } }), errors = [];
+  const server = await serve({ port: 0, log: () => {} }), browser = await launch(gpu), page = await (await browser.newContext({ viewport: { width: 1280, height: 760 } })).newPage(), errors = [];
   page.on('pageerror', e => errors.push(e.message)); await page.addInitScript(m => { localStorage.motion ??= m; }, motion);
   await page.goto(server.link); if (query) await page.goto(new URL(query, server.link).href);
   const office = {
@@ -40,7 +40,7 @@ export async function start({ prompts = [], motion = 'instant', query = '', gpu 
     sees: re => until(async () => re.test(await office.screen()), `the terminal to show ${re}`),
     agent: i => JSON.parse(fs.readFileSync(path.join(dir, 'agents', `${i}.json`))),
     shot: name => (process.env.SHOTS ? page.screenshot({ path: path.join(process.env.SHOTS, `${name}.png`) }) : null),
-    async stop() { await browser.close(); server.close(); fs.rmSync(dir, { recursive: true, force: true }); },
+    async stop() { await browser.close(); await office.server.close(); fs.rmSync(dir, { recursive: true, force: true }); },
   };
   await page.waitForFunction(() => window.office?.workers && document.querySelector('select[name=project] option'), null, { polling: 50 });
   if (ids.length) await until(() => office.cur(), 'a worker to be selected');

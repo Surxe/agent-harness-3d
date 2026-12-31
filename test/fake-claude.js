@@ -21,6 +21,8 @@ function screen(a, cols, rows, input = '', mode = 'manual mode') {
 }
 
 if (cmd === 'agents') console.log(JSON.stringify(state.live ? fs.readdirSync(agents).filter(f => f.endsWith('.json')).map(f => load(f.slice(0, -5))).filter(Boolean) : (state.agents ?? [])));
+else if (cmd === 'respawn') { const a = load(id); if (!a) fail('No session'); save({ ...a, state: 'blocked', status: 'idle', pid: 999999999 }); }
+else if (cmd === '--bg' && id === '--resume') { const a = load(more[0].slice(0, 8)); if (!a) fail('No session'); a.log.push(`You said: ${args.at(-1)}`); save({ ...a, state: 'working', status: 'busy', pid: 999999999 }); console.log(`backgrounded · ${a.id} · ${a.name}`); }
 else if (cmd === '--bg') {
   if (state.untrusted) fail('Workspace not trusted. Run `claude` there once.');
   const nid = state.live ? crypto.randomBytes(4).toString('hex') : state.nextId, name = args[args.indexOf('--name') + 1], prompt = args.includes('--') ? args.at(-1) : '';
@@ -37,8 +39,10 @@ else if (cmd === 'attach') {
   const MODES = ['manual mode', 'accept edits on', 'plan mode on'], out = s => process.stdout.write(s), size = () => [process.stdout.columns, process.stdout.rows];
   const paint = force => { const s = list ? '\x1b[2J\x1b[H  Claude Code v0.0.0\r\n  New sessions: Fake · /tmp\r\n\r\n  Completed' : screen(a, ...size(), input, MODES[mode]); if (force || s !== last) out((last = s)); };
   process.stdin.setRawMode(true); process.stdout.on('resize', () => paint(true)); setInterval(() => { a = load(id) ?? process.exit(0); paint(); }, 100); paint();
-  process.stdin.on('data', d => {
-    const k = d.toString(); if (list) return;
+  // Keys sent close together can arrive as one piece.
+  process.stdin.on('data', d => { for (const k of d.toString().match(/\x1b\[200~[^]*?\x1b\[201~|\x1b\[[\d;]*[A-Za-z]|\x1b\r|[\x00-\x1f\x7f]|[^\x00-\x1f\x7f]+/g) ?? []) press(k); });
+  const press = k => {
+    if (list) return;
     if (k === '\x1a') process.exit(0);
     else if (k === '\x1b\r') input += '\n';
     else if (k === '\r') { if (a.state === 'blocked') steer(a, 'finish').log.push('Approved'); else if (input === '/exit') list = true; else if (input) { a.log.push(`You said: ${input}`); steer(a, input); } input = ''; save(a); }
@@ -49,5 +53,5 @@ else if (cmd === 'attach') {
     else if (k === '\x15') input = '';
     else if (!k.startsWith('\x1b') || k.startsWith('\x1b[200~')) input += k.replace(/\x1b\[20[01]~/g, '');
     paint();
-  });
+  };
 }

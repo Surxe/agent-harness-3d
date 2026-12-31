@@ -62,7 +62,7 @@ try {
   await page.keyboard.press('Control+z'); await page.waitForTimeout(300); ok('Ctrl+Z rejoins the worker', await until(async () => (await page.evaluate(() => office.panes.get(office.cur).ws?.readyState === 1)) && /[❯>]/.test(await screen()), 8000));
   s = Date.now(); await page.reload(); await page.waitForFunction(() => window.office?.cur); await openTerm(); ok('workers survive a page refresh', await sees(/[❯>]/), `${Date.now() - s} ms to a usable terminal`);
 
-  office.close(); office = await serve({ port: 0, log: () => {} }); await page.goto(office.link); await page.waitForFunction(() => window.office?.cur); await openTerm();
+  await office.close(); office = await serve({ port: 0, log: () => {} }); await page.goto(office.link); await page.waitForFunction(() => window.office?.cur); await openTerm();
   ok('workers survive a server restart', (await page.evaluate(() => office.workers.length)) === 4 && !!(await sees(/[❯>]/)));
 
   if (homes.length) {
@@ -75,5 +75,5 @@ try {
   await pick(typist); page.once('dialog', d => d.dismiss()); await page.click('#fire'); ok('firing ends the worker', await until(async () => !(await core.list()).some(w => w.id === typist)), await page.textContent('#error'));
 } catch (e) { ok('run completed', false, e.stack.split('\n').slice(0, 3).join(' ')); if (shots) await page.screenshot({ path: path.join(shots, 'failure.png') }).catch(() => {}); console.log((await screen().catch(() => '')).split('\n').filter(Boolean).slice(-14).join('\n')); }
 for (const w of await core.list()) if (hired.includes(w.id)) { const { kept } = await core.fire(w.id); if (kept) ok(`${w.name} was cleaned up`, false, kept); }
-await browser.close(); office.close(); fs.rmSync(tmp, { recursive: true, force: true });
+await browser.close(); await office.close(); fs.rmSync(tmp, { recursive: true, force: true });
 console.log(`${failed ? `${failed} failed` : 'All passed'} in ${Math.round((Date.now() - t0) / 1000)}s`); process.exit(failed ? 1 : 0);

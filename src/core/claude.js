@@ -34,6 +34,10 @@ export async function stop(id) {
 }
 const alive = pid => { try { process.kill(pid, 0); return true; } catch { return false; } };
 export const logs = id => run(['logs', id]);
+// Starts a dead session's process again. It waits for input; an unfinished task is not picked up.
+export const wake = id => run(['respawn', id]);
+// Continues a dead session under the same id, with the options it was hired with.
+export const carryOn = ({ sessionId, cwd }, prompt) => run(['--bg', '--resume', sessionId, '--', prompt], { cwd });
 export const remove = (id, extra = []) => run(['rm', id, ...extra]);
 
 export async function startBackground({ cwd, name, tree, model, permissionMode, prompt }) {

@@ -10,8 +10,9 @@
     "office": "bin/office.js"
   },
   "scripts": {
-    "build": "esbuild src/web/main.js --bundle --minify --format=esm --outfile=dist/main.js && cp src/web/index.html src/web/style.css dist/",
+    "build": "node src/server/build.js",
     "start": "npm run -s build && node bin/office.js serve",
+    "dev": "node bin/office.js dev",
     "test": "node --test test/*.test.js",
     "test:e2e": "npm run -s build && node test/e2e/run.js",
     "test:page": "npm run -s build && node --test test/page/*.test.js",

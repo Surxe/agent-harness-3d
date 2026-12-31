@@ -11,6 +11,7 @@
       <select name="model" aria-label="Model"><option value="">Default</option><option>opus</option><option>sonnet</option><option>haiku</option></select></div>
     <button>Hire worker</button><p id="error" role="alert"></p>
   </form>
+  <p id="notice" role="status" hidden></p>
   <nav id="workers" aria-label="Workers"></nav>
   <footer>
     <div class="room-only"><p><kbd>Tab</kbd> next desk <kbd>Shift Tab</kbd> back</p><p><kbd>N</kbd> next waiting <kbd>O</kbd> overview</p><p><kbd>Enter</kbd> terminal <kbd>H</kbd> hire <kbd>F</kbd> fire</p>
@@ -23,5 +24,14 @@
   <div id="stage"><div id="room"></div><p id="empty">Hire a worker to get started.</p><section id="terms" aria-label="Terminal" inert></section></div>
 </main>
 <dialog id="ask"><form method="dialog"><p></p><button value="no">Cancel</button><button value="yes" class="danger">Fire</button></form></dialog>
+<script>
+  // Kept apart from main.js: if a change to that breaks the page at start, this still loads the fixed one.
+  window.build = '__BUILD__';
+  setInterval(async () => {
+    if (window.office) return;
+    try { const r = await fetch('build'); if (r.ok && (await r.text()) !== window.build) location.reload(); } catch { /* The office is restarting. */ }
+    const n = document.querySelector('#notice'); n.hidden = false; n.textContent = 'This page did not start. It reloads by itself when its code changes.';
+  }, 1500);
+</script>
 <script type="module" src="main.js"></script>
 </html>
