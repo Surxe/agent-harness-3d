@@ -10,13 +10,14 @@ const dir = process.env.FAKE, [cmd, id, ...more] = process.argv.slice(2), args =
 const state = JSON.parse(fs.readFileSync(path.join(dir, 'state.json'))), agents = path.join(dir, 'agents');
 fs.appendFileSync(path.join(dir, 'calls'), JSON.stringify({ args, cwd: process.cwd(), session: process.env.CLAUDE_CODE_SESSION_ID ?? null }) + '\n');
 const file = i => path.join(agents, `${i}.json`), load = i => { try { return JSON.parse(fs.readFileSync(file(i))); } catch { return null; } };
-const save = a => { fs.writeFileSync(`${file(a.id)}.${process.pid}`, JSON.stringify(a)); fs.renameSync(`${file(a.id)}.${process.pid}`, file(a.id)); };
-const steer = (a, text) => Object.assign(a, { waitingFor: undefined }, /ask/.test(text) ? { state: 'blocked', status: 'waiting', waitingFor: 'permission prompt' } : /finish/.test(text) ? { state: 'done', status: 'idle' } : { state: 'working', status: 'busy' });
+// Claude keeps its own line about each session in a second file.
+const save = a => { const job = path.join(dir, 'claude/jobs', a.id); fs.mkdirSync(job, { recursive: true }); fs.writeFileSync(path.join(job, 'state.json'), JSON.stringify({ state: a.state, detail: a.detail, needs: a.needs })); fs.writeFileSync(`${file(a.id)}.${process.pid}`, JSON.stringify(a)); fs.renameSync(`${file(a.id)}.${process.pid}`, file(a.id)); };
+const steer = (a, text) => Object.assign(a, { waitingFor: undefined, detail: text ? `Doing: ${text}` : '(idle — send a prompt to start)', needs: undefined }, !text ? { state: 'blocked', status: 'idle', needs: 'send a prompt to start' } : /ask/.test(text) ? { state: 'blocked', status: 'waiting', waitingFor: 'permission prompt', needs: `approve ${text}` } : /finish/.test(text) ? { state: 'done', status: 'idle' } : { state: 'working', status: 'busy' });
 const fail = text => { console.error(text); process.exit(1); };
 
 function screen(a, cols, rows, input = '', mode = 'manual mode') {
   const rule = '─'.repeat(cols), body = [`\x1b[1mClaude Code\x1b[0m v0.0.0`, '', `\x1b[36m❯ ${a.prompt}\x1b[0m`, '', ...(a.log ?? []).map(l => `\x1b[32m●\x1b[0m ${l}`)];
-  const foot = a.state === 'blocked' ? [rule, 'Do you want to proceed?', '❯ 1. Yes', '  2. No'] : [a.state === 'working' ? '\x1b[33m✻ Working…\x1b[0m' : '✓ Ready', rule, ...`❯ ${input}`.split('\n'), rule, `  ${mode}`];
+  const foot = a.waitingFor ? [rule, 'Do you want to proceed?', '❯ 1. Yes', '  2. No'] : [a.state === 'working' ? '\x1b[33m✻ Working…\x1b[0m' : '✓ Ready', rule, ...`❯ ${input}`.split('\n'), rule, `  ${mode}`];
   return `\x1b[2J\x1b[H${[...body.slice(0, rows - foot.length - 1), ...Array(Math.max(0, rows - foot.length - body.length)).fill(''), ...foot].join('\r\n')}`;
 }
 
@@ -46,7 +47,7 @@ else if (cmd === 'attach') {
     if (list) return;
     if (k === '\x1a') process.exit(0);
     else if (k === '\x1b\r') input += '\n';
-    else if (k === '\r') { if (a.state === 'blocked') steer(a, 'finish').log.push('Approved'); else if (input === '/exit') list = true; else if (input) { a.log.push(`You said: ${input}`); steer(a, input); } input = ''; save(a); }
+    else if (k === '\r') { if (a.waitingFor) steer(a, 'finish').log.push('Approved'); else if (input === '/exit') list = true; else if (input) { a.log.push(`You said: ${input}`); steer(a, input); } input = ''; save(a); }
     else if (k === '\x1b[Z') mode = (mode + 1) % 3;
     else if (k === '\x1b[D') { if (!input) list = true; }
     else if (k === '\x1b') { steer(a, 'finish').log.push('Interrupted'); save(a); }

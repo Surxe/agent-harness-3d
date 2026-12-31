@@ -36,6 +36,14 @@ try {
   await page.keyboard.press('Enter'); ok('approving in the browser runs the command', await until(() => fs.existsSync(target)));
   ok('a finished worker shows as finished', await status(asker, 'done'));
 
+  // This reads a file Claude makes no promises about, so check the real one.
+  const about = id => page.evaluate(i => office.workers.find(w => w.id === i), id), note = id => page.locator(`nav [data-id="${id}"] small`).first().textContent();
+  const blank = await hire('', 'manual'); ok('a worker with no task yet needs you, and says so', (await status(blank, 'needs', 15_000)) && (await note(blank)) === 'No prompt yet', await note(blank));
+  await pick(blank); await page.keyboard.type('Reply with only a question asking which colour I prefer.'); await page.waitForTimeout(400); await page.keyboard.press('Enter');
+  ok('a task typed in the terminal shows in the list', await until(async () => (await about(blank)).doing && /colou?r|question/i.test(await note(blank)), 25_000), await note(blank));
+  ok('its question shows when it needs you', await until(async () => (await about(blank)).status === 'needs' && /colou?r/i.test(await note(blank)), 25_000), await note(blank));
+  await core.fire(blank);
+
   await status(typist, 'done'); await pick(typist); await sees(/ready/i);
   const before = await screen(); await page.keyboard.press('Shift+Tab'); ok('Shift+Tab changes the permission mode', await until(async () => /accept edits|plan mode|auto mode/i.test(await screen()) && (await screen()) !== before, 5000));
   await page.keyboard.type('/mod'); ok('typing / opens the command menu', await sees(/\/model/, 5000)); await page.keyboard.press('Tab'); ok('Tab completes a command', await sees(/[❯>]\s*\/mod\w+/, 4000));

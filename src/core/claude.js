@@ -1,5 +1,8 @@
 // The only file that runs the Claude CLI. A home-server host would get its own version of this.
 import { execFile } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 
 export const CLAUDE = process.env.OFFICE_CLAUDE ?? 'claude';
 
@@ -23,6 +26,17 @@ export function run(args, { cwd, timeout = 60_000 } = {}) {
       reject(error);
     });
   });
+}
+
+// Claude's own line about what a session is doing, and what it wants from you. `claude agents` does not pass these on,
+// so they come from its state file. That file is not a promised format: without it the office only says less.
+export function activity(id) {
+  try {
+    const s = JSON.parse(fs.readFileSync(path.join(process.env.CLAUDE_CONFIG_DIR ?? path.join(os.homedir(), '.claude'), 'jobs', id, 'state.json'), 'utf8'));
+    const text = v => (typeof v === 'string' && v.trim() ? v.trim().replace(/\s+/g, ' ').slice(0, 300) : null);
+    // Before its first task a session says "starting…", then "(idle — send a prompt to start)".
+    return /^(\(idle\b|starting…$)/.test(s.detail ?? '') ? { doing: null, asking: null, fresh: true } : { doing: text(s.detail), asking: text(s.needs), fresh: false };
+  } catch { return { doing: null, asking: null, fresh: false }; }
 }
 
 export const list = async () => JSON.parse(await run(['agents', '--json', '--all']));

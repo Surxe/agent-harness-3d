@@ -1,3 +1,4 @@
+import { describe } from '../shared/describe.js';
 import { STATUS } from './status.js';
 
 export const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
@@ -8,8 +9,8 @@ export function drawList(nav, workers, { cur, unread, onPick }) {
   nav.replaceChildren(...Object.entries(STATUS).flatMap(([key, { label, icon, color }]) => {
     const group = workers.filter(w => w.status === key); if (!group.length) return [];
     return [el('h2', {}, `${label} `, el('em', {}, String(group.length))), ...group.map(w => {
-      const gone = key === 'fired', note = gone ? w.kept.split('\n')[0] : w.waitingFor ?? (w.prompt || 'No prompt yet');
-      const b = el('button', { className: unread(w) ? 'unread' : '', title: gone ? w.kept : w.prompt, disabled: gone, onclick: () => { document.activeElement.blur(); onPick(w.id); } },
+      const gone = key === 'fired', note = describe(w), title = gone ? w.kept : [note, w.prompt !== note && w.prompt && `Hired for: ${w.prompt}`].filter(Boolean).join('\n\n');
+      const b = el('button', { className: unread(w) ? 'unread' : '', title, disabled: gone, onclick: () => { document.activeElement.blur(); onPick(w.id); } },
         el('i', {}, icon), el('span', {}, el('b', {}, w.name), el('small', {}, note), ...(w.parentName ? [el('small', {}, `Hired by ${w.parentName}`)] : [])));
       b.style.setProperty('--c', color); b.dataset.id = w.id; if (w.id === cur) b.setAttribute('aria-current', 'true'); return b;
     })];
