@@ -11,7 +11,8 @@ a desk, and shows its real terminal on its monitor. The room grows as you hire.
 Or `node bin/office.js up` starts it in the background, unless it is already running, and prints the link. That is
 what a desktop icon should run. `office down` stops it. Its log is in `~/.local/state/agent-office/`.
 
-Hire a worker with the form, or from a shell with `node bin/office.js spawn "<prompt>"`. Inside a worker in this
+Pick a project and press Hire, then tell the worker what to do in its terminal. To hire one with a task already
+set, or on another model, use a shell: `node bin/office.js spawn "<prompt>"`. Inside a worker in this
 project, `/hire <task>` does the same. Claude is not told about it until you type it.
 
 | Key | In the room |
@@ -22,6 +23,7 @@ project, `/hire <task>` does the same. Claude is not told about it until you typ
 | Enter | Open the worker's terminal |
 | H, F | Hire, fire |
 | M | Motion: smooth, fast or instant |
+| ? | Show or hide the keys, bottom left |
 
 With a terminal open every key goes to Claude, except Ctrl+Shift+Left/Right (swap worker), Down (next one waiting)
 and Up (close the terminal).
@@ -46,7 +48,7 @@ link, delete `~/.local/state/agent-office/token` and restart.
 | What stopped | What happens |
 |---|---|
 | The office | Workers do not notice. The page rejoins, and keys typed in the first five seconds still reach the worker. A hire or a firing under way is finished first |
-| The page | Desk, open terminal, overview, unread marks, a half-written hire and a trust prompt come back |
+| The page | Desk, open terminal, overview, unread marks, the chosen project and a trust prompt come back |
 | One worker | Claude restarts it and finishes its task. The office stays out of the way |
 | The computer, or Claude's background service | When the office next starts, workers that were busy or waiting for an answer are told to carry on. Idle ones only wake up, which uses no tokens |
 

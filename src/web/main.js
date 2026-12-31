@@ -6,7 +6,7 @@ import { drawList } from './list.js';
 import * as saved from './saved.js';
 import { Pane } from './terminal.js';
 
-const $ = s => document.querySelector(s), form = $('#hire'), KEEP = 8; // Open terminals kept warm, so going back to one is instant.
+const $ = s => document.querySelector(s), form = $('#hire'), hireButton = form.querySelector('button'), help = $('#help'), KEEP = 8; // Open terminals kept warm, so going back to one is instant.
 let workers = [], cur = null, typing = false, trust = null, motion = 'smooth';
 const panes = new Map(), seen = new Map(), past = saved.load(); let restored = false, posting = 0;
 
@@ -80,7 +80,7 @@ function setMotion(m) { motion = MOTIONS.includes(m) ? m : 'smooth'; $('#motion'
 $('#motion').addEventListener('change', e => { localStorage.motion = e.target.value; setMotion(e.target.value); e.target.blur(); });
 setMotion(localStorage.motion ?? (matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'));
 const KEYS = {
-  Tab: e => step(e.shiftKey ? -1 : 1), n: nextWaiting, o: () => room.look(!room.overview), f: () => fire(), h: () => form.prompt.focus(),
+  Tab: e => step(e.shiftKey ? -1 : 1), n: nextWaiting, o: () => room.look(!room.overview), f: () => fire(), h: () => hireButton.focus(), '?': () => { help.open = !help.open; },
   m: () => { localStorage.motion = MOTIONS[(MOTIONS.indexOf(motion) + 1) % 3]; setMotion(localStorage.motion); },
   Enter: () => { if (cur) select(cur, { open: true }); },
 };
@@ -104,13 +104,12 @@ function askTrust(body) {
   const timer = setInterval(async () => { if (busy) return; busy = true; try { const w = await post('/api/hire', body); if (trust?.timer === timer) closeTrust(); else clearInterval(timer); await arrived(w); } catch (e) { if (!e.untrusted && !e.offline) { clearInterval(timer); say(e.message); } } busy = false; }, 2000);
   trust = { pane, timer, body }; setTyping(true); settle(); pane.show(); draw();
 }
-async function arrived(w) { say(''); form.prompt.value = ''; form.prompt.blur(); for (let i = 0; i < 40 && !worker(w.id); i++) await new Promise(r => setTimeout(r, 50)); select(w.id, { open: typing || !w.prompt }); }
+async function arrived(w) { say(''); if (form.contains(document.activeElement)) document.activeElement.blur(); for (let i = 0; i < 40 && !worker(w.id); i++) await new Promise(r => setTimeout(r, 50)); select(w.id, { open: typing || !w.prompt }); }
 form.addEventListener('submit', async e => {
-  e.preventDefault(); const body = { prompt: form.prompt.value, project: form.project.value, model: form.model.value }, b = form.querySelector('button'); b.disabled = true; say('');
+  e.preventDefault(); const body = { project: form.project.value }; hireButton.disabled = true; say('');
   try { await arrived(await post('/api/hire', body)); } catch (err) { err.untrusted ? askTrust(body) : say(err.message); }
-  b.disabled = false;
+  hireButton.disabled = false;
 });
-form.prompt.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); form.requestSubmit(); } });
 
 // The current worker is gone. In the room you stay at the empty desk; the flat page has nothing else to show.
 function leave(w) {
@@ -138,6 +137,8 @@ async function fire() {
   firing.delete(w.id); draw();
 }
 $('#fire').addEventListener('click', e => { e.target.blur(); fire(); });
+// Give the keys back at once: to the terminal if one is open, else to the room.
+help.querySelector('summary').addEventListener('click', e => { e.currentTarget.blur(); if (typing) (panes.get(cur) ?? trust?.pane)?.term.focus(); });
 $('#toggle').addEventListener('click', e => { e.target.blur(); typing ? closeTerminal() : select(cur, { open: true }); });
 
 // ---- news from the server
@@ -172,21 +173,20 @@ async function notice() {
 }
 
 function remember() {
-  if (!restored) return; const p = form.prompt, marks = {};
+  if (!restored) return; const marks = {};
   for (const w of workers) marks[w.id] = { seen: seen.get(w.id), status: w.status, changedAt: w.changedAt };
-  saved.save({ cur, typing, overview: !!room?.overview, marks, trust: trust?.body ?? null, draft: { prompt: p.value, project: form.project.value, model: form.model.value, caret: document.activeElement === p ? [p.selectionStart, p.selectionEnd] : null } });
+  saved.save({ cur, typing, overview: !!room?.overview, marks, trust: trust?.body ?? null, project: form.project.value });
 }
 addEventListener('pagehide', remember); form.addEventListener('input', remember);
 function recall(w) { const m = past.marks?.[w.id]; if (!m) return; if (m.status === w.status) w.changedAt = m.changedAt; if (m.seen && w.status !== 'working') seen.set(w.id, m.seen); }
 // Puts everything back where it was, without the walk to the desk.
 function restore() {
-  restored = true; const { draft, trust: asked } = past, was = worker(past.cur)?.desk >= 0 ? past.cur : null;
-  if (draft) { form.prompt.value ||= draft.prompt; form.model.value = draft.model; if ([...form.project.options].some(o => o.value === draft.project)) form.project.value = draft.project; }
+  restored = true; const { project, trust: asked } = past, was = worker(past.cur)?.desk >= 0 ? past.cur : null;
+  if ([...form.project.options].some(o => o.value === project)) form.project.value = project;
   if (asked) return askTrust(asked);
   if (was && room) room.speed = 'instant';
   if (was) select(was, { open: past.typing }); else if (seated().length) select(seated()[0].id);
   if (was && room) { if (past.overview && !past.typing) room.look(true); room.speed = motion; }
-  if (draft?.caret && !typing) { form.prompt.focus(); form.prompt.setSelectionRange(...draft.caret); }
   draw();
 }
 
