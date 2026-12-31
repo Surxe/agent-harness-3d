@@ -108,12 +108,16 @@ function leave(w) {
   panes.get(w.id)?.dispose(); panes.delete(w.id); cur = null; if (room) return typing && setTyping(false);
   const next = neighbour(seated().filter(x => x.id !== w.id).map(x => x.desk), w.desk, 1); if (next !== null) select(at(next).id);
 }
+// Answers come from the click or Escape itself. The dialog's own close event arrives late, and could answer the next question.
+function ask(question) {
+  const d = $('#ask'); d.querySelector('p').textContent = question; d.showModal();
+  return new Promise(done => { d.oncancel = () => done(false); d.querySelector('form').onsubmit = e => done(e.submitter?.value === 'yes'); });
+}
 const firing = new Set();
 async function fire() {
   const w = worker(cur); if (!w || firing.has(w.id)) return;
   if (w.status === 'working' || w.status === 'needs') {
-    const d = $('#ask'); d.querySelector('p').textContent = `${w.name} is in the middle of something. Fire anyway?`; d.returnValue = 'no'; d.showModal();
-    await new Promise(r => d.addEventListener('close', r, { once: true })); if (d.returnValue !== 'yes') { if (typing) panes.get(cur)?.term.focus(); return; }
+    if (!(await ask(`${w.name} is in the middle of something. Fire anyway?`))) { if (typing) panes.get(cur)?.term.focus(); return; }
   }
   // They put their hands up now, and only drop once the session has really ended.
   firing.add(w.id); closeTerminal(); room?.shoot(w.id); say('');
