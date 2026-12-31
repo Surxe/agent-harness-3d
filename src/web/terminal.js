@@ -11,7 +11,10 @@ export class Pane {
   constructor(parent, url, { onShortcut, onClosed }) {
     this.el = parent.appendChild(Object.assign(document.createElement('div'), { className: 'pane', hidden: true }));
     this.url = url; this.onClosed = onClosed;
-    const t = (this.term = new Terminal({ allowProposedApi: true, fontFamily: '"DejaVu Sans Mono", "Liberation Mono", monospace', fontSize: 14, scrollback: 2000, theme: { background: '#16161a', foreground: '#d6d3cd' } }));
+    // Without this, xterm asks before opening every link that has a label. Hovering shows where it really goes instead.
+    // xterm only passes on http and https addresses.
+    const linkHandler = { activate: (_, to) => window.open(to, '_blank', 'noopener,noreferrer'), hover: (_, to) => { this.el.title = to; }, leave: () => { this.el.title = ''; } };
+    const t = (this.term = new Terminal({ allowProposedApi: true, linkHandler, fontFamily: '"DejaVu Sans Mono", "Liberation Mono", monospace', fontSize: 14, scrollback: 2000, theme: { background: '#16161a', foreground: '#d6d3cd' } }));
     this.fitter = new FitAddon();
     for (const a of [this.fitter, new ClipboardAddon(), new WebLinksAddon(), new Unicode11Addon()]) t.loadAddon(a);
     t.unicode.activeVersion = '11';
