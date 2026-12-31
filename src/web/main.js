@@ -3,17 +3,26 @@ import { neighbour } from '../room/desks.js';
 import { createRoom } from '../room/scene.js';
 import { snapshot } from '../shared/snapshot.js';
 import { drawList } from './list.js';
+import * as saved from './saved.js';
 import { Pane } from './terminal.js';
 
 const $ = s => document.querySelector(s), form = $('#hire'), KEEP = 8; // Open terminals kept warm, so going back to one is instant.
 let workers = [], cur = null, typing = false, trust = null, motion = 'smooth';
-const panes = new Map(), seen = new Map();
+const panes = new Map(), seen = new Map(), past = saved.load(); let restored = false, posting = 0;
 
 let room = null;
 try { if (!new URLSearchParams(location.search).has('flat')) room = createRoom($('#room'), { onArrive: settle, onPick: pickDesk }); } catch (e) { console.warn(`No 3D here, using the flat page: ${e.message}`); $('#room').replaceChildren(); }
 document.body.classList.toggle('flat', !room);
 
-const post = async (url, body) => { const r = await fetch(url, { method: 'POST', body: JSON.stringify(body) }), j = await r.json(); if (!r.ok) throw Object.assign(new Error(j.error), j); return j; };
+// Waits out a restart of the office before asking. The office finishes what it was asked before it stops.
+async function post(url, body) {
+  posting++;
+  try {
+    for (let i = 0; i < 100 && events?.readyState !== 1; i++) await new Promise(r => setTimeout(r, 100));
+    const r = await fetch(url, { method: 'POST', body: JSON.stringify(body) }).catch(() => { throw Object.assign(new Error('The office stopped before it answered. Look at the list before you try again.'), { offline: true }); }), j = await r.json();
+    if (!r.ok) throw Object.assign(new Error(j.error), j); return j;
+  } finally { posting--; }
+}
 const say = text => { $('#error').textContent = text; };
 const worker = id => workers.find(w => w.id === id), at = desk => workers.find(w => w.desk === desk);
 const seated = () => workers.filter(w => w.desk !== null);
@@ -23,13 +32,13 @@ function draw() {
   drawList($('#workers'), workers, { cur, unread, onPick: id => select(id) });
   const w = worker(cur); $('#bar b').textContent = w?.name ?? (trust ? 'Trust this project' : ''); $('#bar small').textContent = w ? w.project.split('/').pop() + (w.tree ? '' : ' · no tree of its own') : trust ? 'Answer Claude below. The worker starts once you accept.' : '';
   $('#fire').hidden = $('#toggle').hidden = !w; $('#toggle').textContent = typing ? 'Close terminal' : 'Open terminal'; $('#empty').hidden = seated().length > 0 || !!trust;
-  const waiting = workers.filter(unread).length; document.title = `${waiting ? `(${waiting}) ` : ''}Agent office`;
+  const waiting = workers.filter(unread).length; document.title = `${waiting ? `(${waiting}) ` : ''}Agent office`; remember();
 }
 
 // ---- moving and terminals
 function select(id, { open = typing } = {}) {
   const w = worker(id); if (!w || w.desk === null) return;
-  closeTrust(); if (cur !== id) panes.get(cur)?.hide(); cur = id; seen.set(id, w.status); sessionStorage.cur = id;
+  closeTrust(); if (cur !== id) panes.get(cur)?.hide(); cur = id; seen.set(id, w.status);
   // Join the terminal right away, so it is ready by the time the camera arrives.
   setTyping(open); if (room && (room.overview || room.standing !== w.desk || !room.settled)) { document.body.classList.add('travelling'); room.settled = true; room.goTo(w.desk); }
   draw();
@@ -56,7 +65,7 @@ function nextWaiting() {
 // Ctrl+Z and /exit detach. The session is still running, so join it again.
 function closed(id, code) {
   const p = panes.get(id), red = s => p.term.write(`\r\n\x1b[31m${s}\x1b[0m\r\n`); if (!p) return; const now = Date.now();
-  if (code !== 4000) return red('Lost the office server. Restart it, then open its new link.');
+  if (code !== 4000) return rejoin(); // The office went away. The worker is still running.
   if (now - (p.joined ?? 0) < 3000) return red('This terminal keeps closing. Select the worker again to retry.');
   p.joined = now; if (id === cur) p.connect();
 }
@@ -90,10 +99,10 @@ addEventListener('keydown', e => {
 function closeTrust() { if (!trust) return; trust.pane.dispose(); clearInterval(trust.timer); trust = null; if (room) setTyping(false); }
 function askTrust(body) {
   panes.get(cur)?.hide(); cur = null; closeTrust();
-  const pane = new Pane($('#terms'), `/trust?project=${encodeURIComponent(body.project)}`, { onShortcut: shortcut, onClosed: () => {} });
+  const pane = new Pane($('#terms'), `/trust?project=${encodeURIComponent(body.project)}`, { onShortcut: shortcut, onClosed: code => { if (code !== 4000) rejoin(); } });
   let busy = false;
-  const timer = setInterval(async () => { if (busy) return; busy = true; try { const w = await post('/api/hire', body); if (trust?.timer === timer) closeTrust(); else clearInterval(timer); await arrived(w); } catch (e) { if (!e.untrusted) { clearInterval(timer); say(e.message); } } busy = false; }, 2000);
-  trust = { pane, timer }; setTyping(true); settle(); pane.show(); draw();
+  const timer = setInterval(async () => { if (busy) return; busy = true; try { const w = await post('/api/hire', body); if (trust?.timer === timer) closeTrust(); else clearInterval(timer); await arrived(w); } catch (e) { if (!e.untrusted && !e.offline) { clearInterval(timer); say(e.message); } } busy = false; }, 2000);
+  trust = { pane, timer, body }; setTyping(true); settle(); pane.show(); draw();
 }
 async function arrived(w) { say(''); form.prompt.value = ''; form.prompt.blur(); for (let i = 0; i < 40 && !worker(w.id); i++) await new Promise(r => setTimeout(r, 50)); select(w.id, { open: typing || !w.prompt }); }
 form.addEventListener('submit', async e => {
@@ -135,18 +144,58 @@ $('#toggle').addEventListener('click', e => { e.target.blur(); typing ? closeTer
 let events; const visibility = () => { if (events?.readyState === 1) events.send(JSON.stringify({ hidden: document.hidden })); };
 document.addEventListener('visibilitychange', visibility);
 function listen() {
-  events = new WebSocket(`ws://${location.host}/events`); events.onopen = visibility;
+  events = new WebSocket(`ws://${location.host}/events`); events.onopen = () => { visibility(); online(); rejoin(); };
   events.onmessage = e => {
     const m = JSON.parse(e.data); if (m.screen) return panes.get(m.screen.id)?.ws ? undefined : room?.setScreen(m.screen.id, m.screen);
+    if (m.build !== window.build) reload();
+    problem = m.problem; notice(); if (!m.workers) return;
     const before = new Map(workers.map(w => [w.id, w])); workers = m.workers;
-    for (const w of workers) { const old = before.get(w.id); w.changedAt = old?.status === w.status ? old.changedAt : Date.now(); if (w.status === 'working') seen.delete(w.id); }
+    for (const w of workers) { const old = before.get(w.id); w.changedAt = old?.status === w.status ? old.changedAt : Date.now(); if (!restored) recall(w); if (w.status === 'working') seen.delete(w.id); }
     if (cur && !(worker(cur)?.desk >= 0)) leave(before.get(cur));
     if (cur) seen.set(cur, worker(cur).status);
     if (!form.project.options.length) form.project.append(...m.projects.map(p => new Option(p.split('/').pop(), p)));
-    room?.sync(workers); draw();
-    if (!cur && !trust && !before.size && seated().length) select((worker(sessionStorage.cur) ?? seated()[0]).id);
+    room?.sync(workers); if (!restored) return restore();
+    draw(); if (!cur && !trust && !before.size && seated().length) select(seated()[0].id);
   };
-  events.onclose = () => setTimeout(listen, 1500);
+  events.onclose = () => { offline ??= Date.now(); setTimeout(listen, Date.now() - offline < 10_000 ? 200 : 1500); setTimeout(notice, 800); };
+}
+
+// ---- restarts. The office can be restarted, or its code changed, while you work in it.
+let offline = null, expired = false, problem = null;
+function online() { offline = null; expired = false; notice(); }
+function rejoin() { if (events?.readyState !== 1) return; for (const p of [panes.get(cur), trust?.pane]) if (p && !p.ws && !p.el.hidden) p.connect({ keep: true }); }
+async function notice() {
+  if (offline && !expired) expired = await fetch('build').then(r => r.status === 403, () => false);
+  const n = $('#notice'), away = offline && Date.now() - offline > 700;
+  n.textContent = expired ? 'This page is no longer signed in. Open the link the office printed.' : away ? 'The office is restarting. Your workers keep going.' : problem ? `New code has an error, so the last version that worked is still running. ${problem.split('\n').find(l => /error/i.test(l)) ?? problem.split('\n')[0]}` : '';
+  n.title = problem ?? ''; n.hidden = !n.textContent;
+}
+
+function remember() {
+  if (!restored) return; const p = form.prompt, marks = {};
+  for (const w of workers) marks[w.id] = { seen: seen.get(w.id), status: w.status, changedAt: w.changedAt };
+  saved.save({ cur, typing, overview: !!room?.overview, marks, trust: trust?.body ?? null, draft: { prompt: p.value, project: form.project.value, model: form.model.value, caret: document.activeElement === p ? [p.selectionStart, p.selectionEnd] : null } });
+}
+addEventListener('pagehide', remember); form.addEventListener('input', remember);
+function recall(w) { const m = past.marks?.[w.id]; if (!m) return; if (m.status === w.status) w.changedAt = m.changedAt; if (m.seen && w.status !== 'working') seen.set(w.id, m.seen); }
+// Puts everything back where it was, without the walk to the desk.
+function restore() {
+  restored = true; const { draft, trust: asked } = past, was = worker(past.cur)?.desk >= 0 ? past.cur : null;
+  if (draft) { form.prompt.value ||= draft.prompt; form.model.value = draft.model; if ([...form.project.options].some(o => o.value === draft.project)) form.project.value = draft.project; }
+  if (asked) return askTrust(asked);
+  if (was && room) room.speed = 'instant';
+  if (was) select(was, { open: past.typing }); else if (seated().length) select(seated()[0].id);
+  if (was && room) { if (past.overview && !past.typing) room.look(true); room.speed = motion; }
+  if (draft?.caret && !typing) { form.prompt.focus(); form.prompt.setSelectionRange(...draft.caret); }
+  draw();
+}
+
+// The page has new code. Load it at a quiet moment, never in the middle of typing, hiring or answering.
+let touched = 0, reloading = false;
+for (const kind of ['keydown', 'pointerdown', 'paste']) addEventListener(kind, () => { touched = Date.now(); }, true);
+function reload() {
+  if (reloading) return; reloading = true;
+  const t = setInterval(() => { if (offline || posting || firing.size || $('dialog[open]') || Date.now() - touched < 2000) return; clearInterval(t); remember(); location.reload(); }, 100);
 }
 setTyping(false); listen();
-window.office = { panes, room, get cur() { return cur; }, get workers() { return workers; }, get typing() { return typing && !document.body.classList.contains('travelling'); } }; // Used by the tests.
+window.office = { panes, room, get cur() { return cur; }, get workers() { return workers; }, get typing() { return typing && !document.body.classList.contains('travelling'); }, get marks() { return { seen: Object.fromEntries(seen), changedAt: Object.fromEntries(workers.map(w => [w.id, w.changedAt])) }; } }; // Used by the tests.

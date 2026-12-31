@@ -23,7 +23,7 @@ project, `/hire <task>` does the same. Claude is not told about it until you typ
 With a terminal open every key goes to Claude, except Ctrl+Shift+Left/Right (swap worker), Down (next one waiting)
 and Up (close the terminal).
 
-Closing the page or stopping the server does not end any worker. Without 3D graphics, or with `?flat` in the
+Closing the page or stopping the office does not end any worker. See [Restarts](#restarts). Without 3D graphics, or with `?flat` in the
 address, the page shows the terminal alone.
 
 ## Machine settings
@@ -34,6 +34,27 @@ Workers are hired into this repo unless `~/.config/agent-office/config.json` say
 
 `project` is the default in the form and for `office spawn`. Repos in `projectsDir` are listed after it.
 `OFFICE_PROJECT` and `OFFICE_PROJECTS_DIR` override both.
+
+## Restarts
+
+The link stays the same, so an open page reconnects by itself and a bookmark keeps working. To lock out every old
+link, delete `~/.local/state/agent-office/token` and restart.
+
+| What stopped | What happens |
+|---|---|
+| The office | Workers do not notice. The page rejoins, and keys typed in the first five seconds still reach the worker. A hire or a firing under way is finished first |
+| The page | Desk, open terminal, overview, unread marks, a half-written hire and a trust prompt come back |
+| One worker | Claude restarts it and finishes its task. The office stays out of the way |
+| The computer, or Claude's background service | When the office next starts, workers that were busy or waiting for an answer are told to carry on. Idle ones only wake up, which uses no tokens |
+
+## Working on the office from inside it
+
+    npm run dev
+
+This is `npm start`, plus every change saved in this checkout goes live. Page changes load at a quiet moment, never
+while you type. Server changes start next to the running office and replace it once they are ready. Code that does
+not start is reported on the page and never replaces code that works. Changes in a worker's own tree are not live;
+to try one next to your office, run `npm run dev -- --port 4174` in that tree. It shows the same workers.
 
 ## Trees
 
@@ -54,12 +75,15 @@ repo has nothing to branch, so workers hired there share it and get no tree. The
 | `bin/office.js` | The `office` command |
 | `src/core/` | Hiring, firing, trimming and the ledger. No dependencies |
 | `src/core/claude.js` | The only file that runs the Claude CLI |
+| `src/core/recover.js` | Brings workers back after a reboot |
 | `src/server/` | The local web server and terminal connections |
+| `src/server/dev.js` | Swaps in new code for `npm run dev` |
 | `src/room/` | The 3D room. `desks.js` and `travel.js` hold the rules and draw nothing |
 | `src/web/` | The page around it: list, terminal, keys |
 | `test/` | Quick tests. `test/page/` drives the page with a fake Claude, `test/e2e/` with the real one |
 
-The ledger is in `~/.local/state/agent-office/`. It records who hired whom, which Claude does not.
+The ledger is in `~/.local/state/agent-office/`. It records who hired whom, which Claude does not. Next to it are the
+link's token, who was running when the office last looked, and terminal sizes.
 
 ## Test
 

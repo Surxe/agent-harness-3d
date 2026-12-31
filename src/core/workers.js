@@ -41,6 +41,7 @@ export async function list() {
     const s = live.get(w.id);
     return {
       ...w, parentName: nameOf(w.parent), cwd: s?.cwd ?? null, startedAt: s?.startedAt ?? null, waitingFor: s?.waitingFor ?? null,
+      running: s?.pid ? (s.status ?? 'idle') : null, // What its process is doing: busy, waiting or idle.
       status: w.firedAt ? 'fired' : (STATUS[s?.state] ?? 'missing'),
     };
   });

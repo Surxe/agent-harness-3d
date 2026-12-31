@@ -4,41 +4,46 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import pty from 'node-pty';
 import { WebSocketServer } from 'ws';
 import { CLAUDE, cleanEnv } from '../core/claude.js';
 import { listProjects } from '../core/projects.js';
+import { recover, remember } from '../core/recover.js';
+import { linkToken } from '../core/saved.js';
 import { trim } from '../core/trim.js';
 import { fire, hire, list } from '../core/workers.js';
+import { DIST, buildId } from './dist.js';
 import { Screens } from './screens.js';
 
-const DIST = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../dist');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css' };
-const POLL_MS = 1500, TRIM_MS = 5 * 60_000;
+const POLL_MS = 1500, ALONE_MS = 15_000, TRIM_MS = 5 * 60_000, DRAIN_MS = 30_000, MONTH = 30 * 86_400;
 
-export async function serve({ port = 4173, log = console.log } = {}) {
-  const token = crypto.randomBytes(24).toString('base64url'), cookie = `office_${port}`;
+// `standby` is awaited once everything is loaded and before the port is taken, so a new version can wait for the old.
+export async function serve({ port = 4173, log = console.log, standby } = {}) {
+  const token = linkToken(), cookie = () => `office_${server.address().port}`;
   const same = v => { const a = Buffer.from(v ?? ''), b = Buffer.from(token); return a.length === b.length && crypto.timingSafeEqual(a, b); };
   const hosts = () => { const p = server.address().port; return [`127.0.0.1:${p}`, `localhost:${p}`]; };
   const allowed = (req, needOrigin) => {
     if (!hosts().includes(req.headers.host)) return false;
     if (needOrigin && req.headers.origin !== `http://${req.headers.host}`) return false;
-    return same(req.headers.cookie?.match(new RegExp(`(?:^|; )${cookie}=([^;]+)`))?.[1]);
+    return same(req.headers.cookie?.match(new RegExp(`(?:^|; )${cookie()}=([^;]+)`))?.[1]);
   };
   const watchers = new Set();
   const tell = m => { const s = JSON.stringify(m); for (const ws of watchers) if (!ws.hidden) ws.send(s); };
-  const screens = new Screens({ workers: () => (([...watchers].some(ws => !ws.hidden)) ? JSON.parse(last) : []), onScreen: (id, screen) => tell({ screen: { id, ...screen } }) });
-  let last = '[]', projects = await listProjects();
+  const screens = new Screens({ workers: () => (([...watchers].some(ws => !ws.hidden)) ? workers ?? [] : []), onScreen: (id, screen) => tell({ screen: { id, ...screen } }) });
+  // Null until Claude has answered once. The page must not take "not known yet" for "nobody works here".
+  let workers = null, last = '', problem = null, projects = await listProjects();
 
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://local'), send = (code, body, type = 'application/json') => res.writeHead(code, { 'content-type': type, 'cache-control': 'no-store' }).end(body);
     try {
       if (hosts().includes(req.headers.host) && url.pathname === '/' && same(url.searchParams.get('token')))
-        return res.writeHead(302, { location: '/', 'set-cookie': `${cookie}=${token}; HttpOnly; SameSite=Strict; Path=/` }).end();
+        return res.writeHead(302, { location: '/', 'set-cookie': `${cookie()}=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${MONTH}` }).end();
       if (!allowed(req, req.method !== 'GET')) return send(403, 'Open the link that `office serve` printed.', 'text/plain');
       if (req.method === 'GET') {
+        if (url.pathname === '/build') return send(200, buildId(), 'text/plain');
         const name = url.pathname === '/' ? 'index.html' : path.basename(url.pathname), full = path.join(DIST, name);
+        if (name === 'index.html' && fs.existsSync(full)) return send(200, fs.readFileSync(full, 'utf8').replaceAll('__BUILD__', buildId()), TYPES['.html']);
         return fs.existsSync(full) ? send(200, fs.readFileSync(full), TYPES[path.extname(name)] ?? 'application/octet-stream') : send(404, '{}');
       }
       let raw = ''; for await (const chunk of req) { raw += chunk; if (raw.length > 1e6) return send(413, '{}'); }
@@ -53,12 +58,14 @@ export async function serve({ port = 4173, log = console.log } = {}) {
     } catch (e) { send(e.untrusted ? 409 : 500, JSON.stringify({ error: e.message, untrusted: !!e.untrusted })); }
   });
 
-  const push = ws => ws.send(`{"projects":${JSON.stringify(projects)},"workers":${last}}`);
-  async function refresh() { const now = JSON.stringify(await list()); if (now !== last) { last = now; watchers.forEach(push); } }
-  let polling = false;
-  const poll = setInterval(async () => { if (polling || !watchers.size) return; polling = true; try { await refresh(); } catch (e) { log(`Could not read sessions: ${e.message}`); } polling = false; }, POLL_MS);
-  const sweep = async () => { try { const gone = await trim(); if (gone.length) { log(`Trimmed: ${gone.join(', ')}`); await refresh(); } } catch (e) { log(`Trim failed: ${e.message}`); } };
-  const trimmer = setInterval(sweep, TRIM_MS); sweep();
+  const push = ws => ws.send(last);
+  function publish() { const now = JSON.stringify({ build: buildId(), problem, projects, workers }); if (now !== last) { last = now; watchers.forEach(push); } }
+  async function refresh() { try { workers = await list(); if (recovered) remember(workers); } finally { publish(); } }
+  let polling = false, polled = 0, recovered = false; // Until then, the last office's record of who was running is still needed.
+  // With no page open it still looks now and then, so it knows who was working if the computer goes down.
+  const look = async () => { if (polling || (!watchers.size && Date.now() - polled < ALONE_MS)) return; polling = true; polled = Date.now(); try { await refresh(); } catch (e) { log(`Could not read sessions: ${e.message}`); } polling = false; };
+  let sweeping; const sweep = () => (sweeping = clean());
+  const clean = async () => { try { const gone = await trim(); if (gone.length) { log(`Trimmed: ${gone.join(', ')}`); await refresh(); } } catch (e) { log(`Trim failed: ${e.message}`); } };
 
   const wss = new WebSocketServer({ noServer: true, maxPayload: 1 << 20 });
   server.on('upgrade', (req, socket, head) => {
@@ -78,13 +85,26 @@ export async function serve({ port = 4173, log = console.log } = {}) {
     let open = true; if (id) screens.attached(id, term);
     term.onData(d => { ws.send(d); if (ws.bufferedAmount > 1 << 20) { term.pause(); const t = setInterval(() => { if (ws.bufferedAmount < 1 << 18) { clearInterval(t); if (open) term.resume(); } }, 20); } });
     term.onExit(() => { open = false; ws.close(4000, 'Terminal closed'); });
-    ws.on('message', m => { if (!open) return; const { d, cols, rows } = JSON.parse(m); if (d !== undefined) term.write(d); else term.resize(size(cols, 100), size(rows, 30)); });
+    ws.on('message', m => { if (!open) return; const { d, cols, rows } = JSON.parse(m);
+      // The process can be gone a moment before we hear that it ended.
+      try { if (d !== undefined) term.write(d); else term.resize(size(cols, 100), size(rows, 30)); } catch (e) { log(`Terminal ${id ?? 'for trust'} has ended: ${e.message}`); } });
     ws.on('close', () => { if (id) screens.detached(id, term); });
     // Closing the viewer only detaches. The session belongs to Claude's background service.
     ws.on('close', () => { if (open) term.kill('SIGHUP'); });
   }
 
+  await look(); if (standby) await standby();
+  try { const back = await recover(log); if (back.length) log(`Brought back after a restart: ${back.join(', ')}`); } catch (e) { log(`Could not check for lost workers: ${e.message}`); }
+  recovered = true; polled = 0; await look();
   await new Promise((ok, bad) => server.once('error', bad).listen(port, '127.0.0.1', ok));
+  const poll = setInterval(look, POLL_MS), trimmer = setInterval(sweep, TRIM_MS); sweep();
   const link = `http://127.0.0.1:${server.address().port}/?token=${token}`; log(`Office open: ${link}`);
-  return { link, close: () => { clearInterval(poll); clearInterval(trimmer); screens.stop(); wss.clients.forEach(c => c.terminate()); server.close(); } };
+  // Lets go of the port and the pages at once, but finishes a hire or a firing that is under way.
+  async function close() {
+    clearInterval(poll); clearInterval(trimmer); screens.stop();
+    const done = new Promise(ok => server.close(ok)), idle = setInterval(() => server.closeIdleConnections(), 50), force = setTimeout(() => server.closeAllConnections(), DRAIN_MS);
+    for (const c of wss.clients) { c.close(1012, 'Office restarting'); setTimeout(() => c.terminate(), 200); }
+    await done; clearInterval(idle); clearTimeout(force); await sweeping;
+  }
+  return { link, close, setProblem: text => { problem = text; publish(); } };
 }
