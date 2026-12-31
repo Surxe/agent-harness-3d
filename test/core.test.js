@@ -8,6 +8,8 @@ import { fileURLToPath } from 'node:url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 process.env.OFFICE_CLAUDE = path.join(HERE, 'fake-claude.js');
+// A worker hired by the office can inherit these.
+delete process.env.OFFICE_PROJECT; delete process.env.OFFICE_PROJECTS_DIR;
 const { fire, hire, list } = await import('../src/core/workers.js');
 const { trim } = await import('../src/core/trim.js');
 const { mergedCommit } = await import('../src/core/merged.js');
