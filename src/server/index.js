@@ -85,7 +85,9 @@ export async function serve({ port = 4173, log = console.log, standby } = {}) {
     let open = true; if (id) screens.attached(id, term);
     term.onData(d => { ws.send(d); if (ws.bufferedAmount > 1 << 20) { term.pause(); const t = setInterval(() => { if (ws.bufferedAmount < 1 << 18) { clearInterval(t); if (open) term.resume(); } }, 20); } });
     term.onExit(() => { open = false; ws.close(4000, 'Terminal closed'); });
-    ws.on('message', m => { if (!open) return; const { d, cols, rows } = JSON.parse(m); if (d !== undefined) term.write(d); else term.resize(size(cols, 100), size(rows, 30)); });
+    ws.on('message', m => { if (!open) return; const { d, cols, rows } = JSON.parse(m);
+      // The process can be gone a moment before we hear that it ended.
+      try { if (d !== undefined) term.write(d); else term.resize(size(cols, 100), size(rows, 30)); } catch (e) { log(`Terminal ${id ?? 'for trust'} has ended: ${e.message}`); } });
     ws.on('close', () => { if (id) screens.detached(id, term); });
     // Closing the viewer only detaches. The session belongs to Claude's background service.
     ws.on('close', () => { if (open) term.kill('SIGHUP'); });

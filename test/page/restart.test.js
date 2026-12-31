@@ -49,4 +49,11 @@ test('a trust prompt comes back too', async () => {
   await o.page.reload(); await o.page.locator('#bar b', { hasText: 'Trust this project' }).waitFor(); const before = (await o.core.list()).length;
   o.setState({}); await until(async () => (await o.core.list()).length === before + 1, 'the hire'); await o.page.waitForTimeout(500); assert.equal((await o.core.list()).length, before + 1);
 });
+test('typing and resizing as a terminal ends does not take the office down', async () => {
+  const seen = []; for (let i = 0; i < 15; i++) seen.push(await o.eval(() => new Promise(done => {
+    const ws = new WebSocket(`ws://${location.host}/attach/00000000?cols=80&rows=24`), t = setInterval(() => { if (ws.readyState === 1) for (let n = 0; n < 40; n++) ws.send(JSON.stringify(n % 2 ? { d: 'x' } : { cols: 80 + n, rows: 24 })); }, 1);
+    ws.onclose = e => { clearInterval(t); done(e.code); };
+  })));
+  assert.deepEqual([...new Set(seen)], [4000]);
+});
 test('no page errors', () => assert.deepEqual(o.errors, []));
