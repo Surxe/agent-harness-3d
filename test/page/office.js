@@ -24,7 +24,7 @@ export async function start({ prompts = [], motion = 'instant', query = '', gpu 
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'office-page-'))), project = path.join(dir, 'projects/demo');
   fs.mkdirSync(project, { recursive: true }); fs.mkdirSync(path.join(dir, 'agents'));
   const setState = s => fs.writeFileSync(path.join(dir, 'state.json'), JSON.stringify({ live: true, ...s })); setState(state);
-  Object.assign(process.env, { FAKE: dir, OFFICE_CLAUDE: path.join(HERE, '../fake-claude.js'), OFFICE_STATE_DIR: path.join(dir, 'state'), OFFICE_PROJECT: project });
+  Object.assign(process.env, { FAKE: dir, OFFICE_CLAUDE: path.join(HERE, '../fake-claude.js'), OFFICE_STATE_DIR: path.join(dir, 'state'), OFFICE_PROJECT: project, XDG_CONFIG_HOME: path.join(dir, 'config') });
   const core = await import('../../src/core/workers.js'), { serve } = await import('../../src/server/index.js');
   const ids = []; for (const p of prompts) ids.push((await core.hire({ prompt: p })).id);
   const server = await serve({ port: 0, log: () => {} }), browser = await launch(gpu), page = await browser.newPage({ viewport: { width: 1280, height: 760 } }), errors = [];

@@ -26,10 +26,21 @@ and Up (close the terminal).
 Closing the page or stopping the server does not end any worker. Without 3D graphics, or with `?flat` in the
 address, the page shows the terminal alone.
 
+## Machine settings
+
+Workers are hired into this repo unless `~/.config/agent-office/config.json` says otherwise:
+
+    { "project": "/path/to/start/in", "projectsDir": "/path/to/your/repos" }
+
+`project` is the default in the form and for `office spawn`. Repos in `projectsDir` are listed after it.
+`OFFICE_PROJECT` and `OFFICE_PROJECTS_DIR` override both.
+
 ## Trees
 
+
 Every hire in a git project starts in `.claude/worktrees/<name>`, branched from the default branch on GitHub.
-Local commits and uncommitted files are not in it. There is no cleanup command to run:
+Local commits and uncommitted files are not in it. A folder that is not a git
+repo has nothing to branch, so workers hired there share it and get no tree. There is no cleanup command to run:
 
 - Firing a worker removes the tree it was hired into and the one it is in. A tree with unsaved work is kept and
   shown in the list. If it moved through more than two trees, the ones in between stay.

@@ -4,7 +4,7 @@ import { start, until } from './office.js';
 let o; before(async () => { o = await start({ prompts: ['work one', 'finish two', 'ask three'] }); }); after(() => o.stop());
 
 test('Enter opens the terminal, and keys go to Claude', async () => {
-  await o.atDesk(0); await o.key('Enter'); await o.sees(/❯/); await o.page.keyboard.type('no hire form'); await o.sees(/❯ no hire form/); await o.shot('terminal');
+  await o.atDesk(0); await o.key('Enter'); await o.sees(/❯/); await o.page.keyboard.type('no hire form'); await o.sees(/❯ no hire form/); assert.match(await o.page.textContent('#bar small'), /no tree of its own/); await o.shot('terminal');
   await o.key('Shift+Tab'); await o.sees(/accept edits/); assert.equal(await o.eval(() => office.room.standing), 0);
   await o.key('Shift+Enter'); await o.page.keyboard.type('more'); await o.sees(/no hire form\s*\n\s*more/); await o.key('Control+u');
 });
