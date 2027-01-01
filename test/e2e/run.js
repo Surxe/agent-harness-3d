@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { todosReal } from './todos.js';
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'office-e2e-')), shots = process.env.OFFICE_E2E_SHOTS;
 process.env.OFFICE_STATE_DIR = path.join(tmp, 'state'); process.env.OFFICE_PROJECT = process.env.OFFICE_E2E_PROJECT ?? process.cwd();
 // Nothing here may touch real trees or the real trash. Moving needs the same disk, so this sits next to the repos.
@@ -79,7 +80,7 @@ try {
   const titles = () => Promise.all([mover, asker, typist].map(async i => (await about(i)).title)); ok('workers hired with a task have titles too', await until(async () => (await titles()).every(Boolean), 15_000), (await titles()).join(', '));
   const kept = (await about(asker)).title, sessionId = (await claude.list()).find(s => s.id === asker).sessionId; await claude.stop(asker); await claude.carryOn({ sessionId, cwd: (await about(asker)).cwd }, 'Reply with only the word: back');
   ok('a worker brought back keeps its title', await until(async () => /back/i.test((await about(asker)).doing ?? '') && (await about(asker)).status === 'done', 25_000) && (await about(asker)).title === kept, kept);
-  await core.fire(blank); if (homes.length) await mergesReal();
+  await core.fire(blank); if (homes.length) await Promise.all([mergesReal(), todosReal({ tmp, core, hired, ok, until })]);
 
   // Real Claude has to accept a tree made from another branch, and load the plugin that lets workers hire.
   const git = (cwd, ...a) => execFileSync('git', ['-C', cwd, ...a], { encoding: 'utf8' }).trim(), here = git(process.cwd(), 'branch', '--show-current');

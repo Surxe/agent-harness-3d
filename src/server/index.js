@@ -16,6 +16,7 @@ import { canJoin, prs, read } from '../core/ledger.js';
 import { linkToken } from '../core/saved.js';
 import { sweep, sweeps } from '../core/sweep.js';
 import { purge } from '../core/trash.js';
+import { openTodos } from '../core/todos.js';
 import { trim } from '../core/trim.js';
 import { fire, hire, list } from '../core/workers.js';
 import { DIST, buildId } from './dist.js';
@@ -49,6 +50,7 @@ export async function serve({ port = 4173, log = console.log, standby } = {}) {
       if (!allowed(req, req.method !== 'GET')) return send(403, 'Open the link that `office serve` printed.', 'text/plain');
       if (req.method === 'GET') {
         if (url.pathname === '/build') return send(200, buildId(), 'text/plain');
+        if (url.pathname === '/api/todos') return send(200, JSON.stringify(await openTodos()));
         const name = url.pathname === '/' ? 'index.html' : path.basename(url.pathname), full = path.join(DIST, name);
         if (name === 'index.html' && fs.existsSync(full)) return send(200, fs.readFileSync(full, 'utf8').replaceAll('__BUILD__', buildId()), TYPES['.html']);
         return fs.existsSync(full) ? send(200, fs.readFileSync(full), TYPES[path.extname(name)] ?? 'application/octet-stream') : send(404, '{}');
@@ -57,7 +59,7 @@ export async function serve({ port = 4173, log = console.log, standby } = {}) {
       const body = JSON.parse(raw || '{}');
       if (url.pathname === '/api/hire') {
         if (!projects.includes(body.project)) return send(400, JSON.stringify({ error: 'Unknown project' }));
-        const w = await hire({ project: body.project, prompt: body.prompt?.trim(), model: body.model || undefined, permissionMode: body.permissionMode || undefined });
+        const w = await hire({ project: body.project, prompt: body.prompt?.trim(), todos: body.todos, model: body.model || undefined, permissionMode: body.permissionMode || undefined });
         await refresh(); return send(200, JSON.stringify(w));
       }
       if (url.pathname === '/api/fire') { const project = read().get(body.id)?.project, r = await fire(body.id); await refresh(); clean([project]); return send(200, JSON.stringify(r)); }

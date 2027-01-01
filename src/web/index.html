@@ -6,13 +6,13 @@
 <link rel="stylesheet" href="style.css">
 <aside>
   <form id="hire">
-    <button>Hire</button><select name="project" aria-label="Project to start in"></select><p id="error" role="alert"></p>
+    <button>Hire</button><select name="project" aria-label="Project to start in"></select><button type="button" id="from-todos" title="Start from todos">Todos</button><p id="error" role="alert"></p>
   </form>
   <p id="notice" role="status" hidden></p>
   <div id="unfinished" role="status"></div>
   <nav id="workers" aria-label="Workers"></nav>
   <footer><details id="help"><summary aria-label="Keys and settings" title="Keys and settings">?</summary>
-    <div class="room-only"><p><kbd>Tab</kbd> next desk <kbd>Shift Tab</kbd> back</p><p><kbd>N</kbd> next waiting <kbd>O</kbd> overview</p><p><kbd>Enter</kbd> terminal <kbd>H</kbd> hire <kbd>F</kbd> fire</p>
+    <div class="room-only"><p><kbd>Tab</kbd> next desk <kbd>Shift Tab</kbd> back</p><p><kbd>N</kbd> next waiting <kbd>O</kbd> overview</p><p><kbd>Enter</kbd> terminal <kbd>H</kbd> hire <kbd>T</kbd> todos <kbd>F</kbd> fire</p>
       <label><kbd>M</kbd> motion <select id="motion"><option>smooth</option><option>fast</option><option>instant</option></select></label></div>
     <div><p>In a terminal: <kbd>Ctrl Shift ←/→</kbd> swap</p><p><kbd>Ctrl Shift ↓</kbd> next waiting <span class="room-only"><kbd>Ctrl Shift ↑</kbd> close</span></p></div>
   </details></footer>
@@ -22,6 +22,13 @@
   <div id="stage"><div id="room"></div><p id="empty">Hire a worker to get started.</p><section id="terms" aria-label="Terminal" inert></section></div>
 </main>
 <dialog id="ask"><form method="dialog"><p></p><button value="no">Cancel</button><button value="yes" class="danger">Fire</button></form></dialog>
+<dialog id="todos" aria-labelledby="todos-title"><form method="dialog">
+  <h1 id="todos-title">Start from todos</h1>
+  <input name="find" type="search" placeholder="Find a todo" aria-label="Find a todo" autocomplete="off">
+  <div id="todo-list" role="group" aria-label="Open todos"></div>
+  <textarea name="extra" rows="2" placeholder="Anything to add? (optional)" aria-label="Anything to add"></textarea>
+  <div class="row"><select name="where" aria-label="Project to start the todos in"></select><button type="button" value="no">Cancel</button><button class="go" disabled>Hire</button></div>
+</form></dialog>
 <script>
   // Kept apart from main.js: if a change to that breaks the page at start, this still loads the fixed one.
   window.build = '__BUILD__';

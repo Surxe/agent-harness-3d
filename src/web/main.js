@@ -6,8 +6,9 @@ import { snapshot } from '../shared/snapshot.js';
 import { drawList, el } from './list.js';
 import * as saved from './saved.js';
 import { Pane } from './terminal.js';
+import { pickTodos } from './todos.js';
 
-const $ = s => document.querySelector(s), form = $('#hire'), hireButton = form.querySelector('button'), help = $('#help'), KEEP = 8; // Open terminals kept warm, so going back to one is instant.
+const $ = s => document.querySelector(s), form = $('#hire'), hireButton = form.querySelector('button'), todosButton = $('#from-todos'), help = $('#help'), KEEP = 8; // Open terminals kept warm, so going back to one is instant.
 let workers = [], cur = null, typing = false, trust = null, motion = 'smooth';
 const panes = new Map(), seen = new Map(), past = saved.load(); let restored = false, posting = 0;
 
@@ -81,7 +82,7 @@ function setMotion(m) { motion = MOTIONS.includes(m) ? m : 'smooth'; $('#motion'
 $('#motion').addEventListener('change', e => { localStorage.motion = e.target.value; setMotion(e.target.value); e.target.blur(); });
 setMotion(localStorage.motion ?? (matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'));
 const KEYS = {
-  Tab: e => step(e.shiftKey ? -1 : 1), n: nextWaiting, o: () => room.look(!room.overview), f: () => fire(), h: () => hireButton.focus(), '?': () => { help.open = !help.open; },
+  Tab: e => step(e.shiftKey ? -1 : 1), n: nextWaiting, o: () => room.look(!room.overview), f: () => fire(), h: () => hireButton.focus(), t: () => fromTodos(), '?': () => { help.open = !help.open; },
   m: () => { localStorage.motion = MOTIONS[(MOTIONS.indexOf(motion) + 1) % 3]; setMotion(localStorage.motion); },
   Enter: () => { if (cur) select(cur, { open: true }); },
 };
@@ -106,11 +107,18 @@ function askTrust(body) {
   trust = { pane, timer, body }; setTyping(true); settle(); pane.show(); draw();
 }
 async function arrived(w) { say(''); if (form.contains(document.activeElement)) document.activeElement.blur(); for (let i = 0; i < 40 && !worker(w.id); i++) await new Promise(r => setTimeout(r, 50)); select(w.id, { open: typing || !w.prompt }); }
-form.addEventListener('submit', async e => {
-  e.preventDefault(); const body = { project: form.project.value }; hireButton.disabled = true; say('');
+async function hire(body) {
+  hireButton.disabled = todosButton.disabled = true; say('');
   try { await arrived(await post('/api/hire', body)); } catch (err) { err.untrusted ? askTrust(body) : say(err.message); }
-  hireButton.disabled = false;
-});
+  hireButton.disabled = todosButton.disabled = false;
+}
+form.addEventListener('submit', e => { e.preventDefault(); hire({ project: form.project.value }); });
+async function fromTodos() {
+  if (todosButton.disabled) return;
+  const picked = await pickTodos($('#todos'), form.project, id => seated().filter(w => w.todos?.includes(id)).map(w => w.name));
+  if (picked) { form.project.value = picked.project; remember(); hire(picked); } else if (typing) (panes.get(cur) ?? trust?.pane)?.term.focus();
+}
+todosButton.addEventListener('click', () => { todosButton.blur(); fromTodos(); });
 
 // The current worker is gone. In the room you stay at the empty desk; the flat page has nothing else to show.
 function leave(w) {
