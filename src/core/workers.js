@@ -5,7 +5,7 @@ import * as claude from './claude.js';
 import * as ledger from './ledger.js';
 import { mergedCommit } from './merged.js';
 import { defaultProject, git, resolveProject } from './projects.js';
-import { removeHome } from './trees.js';
+import { addTree, dropTree, removeHome } from './trees.js';
 
 const NAMES = ['boris', 'mabel', 'otto', 'pixel', 'gus', 'wanda', 'clyde', 'nori', 'fitz', 'juno', 'brick', 'tofu', 'marge', 'zed', 'pip', 'olga'];
 
@@ -17,16 +17,17 @@ export function claimName(project) {
   }
 }
 
-export async function hire({ project, prompt = '', model, permissionMode, parent = null }) {
+export async function hire({ project, prompt = '', model, permissionMode, base, parent = null }) {
   const at = await resolveProject(project ?? (await defaultProject()));
   // Claude refreshes the default branch at most once a day, which could miss a merge from an hour ago.
   if (at.git) await git(at.path, 'fetch', '--quiet', 'origin').catch(() => {});
+  if (base && !at.git) throw new Error(`${at.path} is not a git repo, so there is no branch ${base} to start from`);
   const name = claimName(at.path);
   // Every worker in a git project gets its own tree. A plain folder has nothing to branch.
-  let id;
-  try { id = await claude.startBackground({ cwd: at.path, name, tree: at.git, model, permissionMode, prompt }); }
-  catch (e) { if (e.untrusted) ledger.release(name); throw e; }
-  const entry = { name, project: at.path, tree: at.git, host: 'local', model: model ?? null, prompt, parent };
+  let id, made = null;
+  try { if (base) made = await addTree(at.path, name, base); id = await claude.startBackground({ cwd: at.path, name, tree: at.git, model, permissionMode, prompt }); }
+  catch (e) { if (made) await dropTree(at.path, name); if (e.untrusted || (base && !made)) ledger.release(name); throw e; }
+  const entry = { name, project: at.path, tree: at.git, host: 'local', model: model ?? null, prompt, parent, ...(base && { base }) };
   ledger.record('hired', id, entry);
   return { id, ...entry };
 }

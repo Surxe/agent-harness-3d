@@ -1,4 +1,5 @@
 // Drives the page with real Claude workers (Haiku, tiny prompts). Uses OFFICE_E2E_PROJECT, which must be trusted.
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -43,6 +44,15 @@ try {
   ok('a task typed in the terminal shows in the list', await until(async () => (await about(blank)).doing && /colou?r|question/i.test(await note(blank)), 25_000), await note(blank));
   ok('its question shows when it needs you', await until(async () => (await about(blank)).status === 'needs' && /colou?r/i.test(await note(blank)), 25_000), await note(blank));
   await core.fire(blank);
+
+  // Real Claude has to accept a tree made from another branch, and load the plugin that lets workers hire.
+  const git = (cwd, ...a) => execFileSync('git', ['-C', cwd, ...a], { encoding: 'utf8' }).trim(), here = git(process.cwd(), 'branch', '--show-current');
+  if (homes.length && here) {
+    const stacked = await core.hire({ base: here, model: 'haiku', permissionMode: 'auto', prompt: '/office:hire Use the haiku model, in this project. Its whole task: reply with only the word ready.' }); hired.push(stacked.id);
+    ok('a worker can start from an unmerged branch', git(homeTree(stacked), 'rev-parse', 'HEAD') === git(process.cwd(), 'rev-parse', `origin/${here}`));
+    const child = await until(async () => (await core.list()).find(w => w.parentName === stacked.name), 45_000); ok('a worker can hire another with /office:hire', child?.model === 'haiku' && child?.tree, child?.name);
+    if (child) { hired.push(child.id); await core.fire(child.id); } await core.fire(stacked.id);
+  }
 
   await status(typist, 'done'); await pick(typist); await sees(/ready/i);
   const before = await screen(); await page.keyboard.press('Shift+Tab'); ok('Shift+Tab changes the permission mode', await until(async () => /accept edits|plan mode|auto mode/i.test(await screen()) && (await screen()) !== before, 5000));

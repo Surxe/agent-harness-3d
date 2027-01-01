@@ -8,6 +8,19 @@ import { git } from './projects.js';
 
 export const homeTree = w => path.join(w.project, '.claude/worktrees', w.name);
 
+// Claude only starts trees from the default branch. One that is already there under the worker's name is used as it
+// is, so a worker can start from work that is not merged yet. Without --no-track, a plain push would go to the base.
+export async function addTree(project, name, base) {
+  const known = ref => git(project, 'rev-parse', '--verify', '--quiet', `${ref}^{commit}`).then(() => true, () => false);
+  const from = (await known(`origin/${base}`)) ? `origin/${base}` : (await known(base)) ? base : null;
+  if (!from) throw new Error(`There is no branch ${base} in ${project}`);
+  await git(project, 'worktree', 'add', '--quiet', '--no-track', '-b', `worktree-${name}`, path.join(project, '.claude/worktrees', name), from); return true;
+}
+// Undoes addTree after a hire that did not work out. Nobody has been in the tree yet.
+export async function dropTree(project, name) {
+  await git(project, 'worktree', 'remove', path.join(project, '.claude/worktrees', name)).then(() => git(project, 'branch', '-D', `worktree-${name}`)).catch(() => {});
+}
+
 // Returns why the tree was kept, or null once it is gone. Never discards work.
 export async function removeHome(w, lookup) {
   const dir = homeTree(w);

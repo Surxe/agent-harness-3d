@@ -1,0 +1,22 @@
+---
+name: hire
+description: Start another full Claude Code session as a worker in its own tree.
+disable-model-invocation: true
+---
+
+The user asked for a new worker. It sees nothing from this conversation, so write it a prompt that stands on its
+own. Run this from the project it should work in:
+
+    office spawn --project . - <<'PROMPT'
+    <prompt>
+    PROMPT
+
+Add these only if the user asked for them:
+
+- `--project <path>` to work somewhere else
+- `--base <branch>` to start from a branch that is not merged yet. Push it first
+- `--model <name>` or `--permission-mode <mode>`
+
+Then report the worker's name.
+
+Task: $ARGUMENTS
