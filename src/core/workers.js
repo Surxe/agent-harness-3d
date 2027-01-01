@@ -3,9 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import * as claude from './claude.js';
 import * as ledger from './ledger.js';
-import { mergedCommit } from './merged.js';
 import { defaultProject, git, resolveProject } from './projects.js';
-import { addTree, dropTree, removeHome } from './trees.js';
+import { addTree, dropTree, homeTree, removeTree } from './trees.js';
 
 const NAMES = ['boris', 'mabel', 'otto', 'pixel', 'gus', 'wanda', 'clyde', 'nori', 'fitz', 'juno', 'brick', 'tofu', 'marge', 'zed', 'pip', 'olga'];
 
@@ -53,26 +52,21 @@ export async function list() {
 
 // Ends the session, then removes its trees if nothing in them would be lost.
 export async function fire(id, lookup) {
-  if (!ledger.read().has(id)) throw new Error(`No worker with id ${id}`);
-  const { title } = claude.activity(id); // Claude forgets it along with the session.
-  await claude.stop(id).catch(() => {}); // Already stopped is fine; release() reports anything that matters.
-  const kept = await release(id, lookup);
-  ledger.record('fired', id, { kept, ...(title && { title }) });
+  const w = ledger.read().get(id); if (!w) throw new Error(`No worker with id ${id}`);
+  // Claude forgets the title along with the session, and where the worker sat as soon as it stops.
+  const { title } = claude.activity(id), now = claude.treeOf(id, (await claude.list()).find(s => s.id === id)), trees = [...new Set([w.tree && homeTree(w), now].filter(Boolean))];
+  ledger.record('leaving', id); await claude.stop(id);
+  const kept = await release(id, lookup, trees);
+  ledger.record('fired', id, { kept, trees, ...(title && { title }) });
   return { id, kept };
 }
 
 // Returns why something was kept, or null once the session and its trees are gone.
-export async function release(id, lookup) {
-  const w = ledger.read().get(id), gone = e => /no (session|job) matching/i.test(e.message);
-  const cwd = (await claude.list()).find(s => s.id === id)?.cwd;
-  try { await claude.remove(id); } catch (e) {
-    if (!gone(e)) {
-      // Claude cannot tell that a squash-merged branch is safe. We can, but only for that exact commit.
-      const offer = e.message.match(/--discard-unpushed\s+(([0-9a-f]{7,40})@\S+)/);
-      const head = offer && w.tree && cwd && (await mergedCommit(cwd, lookup).catch(() => null));
-      if (!head?.startsWith(offer[2])) return e.message;
-      try { await claude.remove(id, ['--discard-unpushed', offer[1]]); } catch (again) { if (!gone(again)) return again.message; }
-    }
-  }
-  return removeHome(w, lookup);
+export async function release(id, lookup, trees = ledger.read().get(id).trees ?? [homeTree(ledger.read().get(id))]) {
+  const kept = [];
+  for (const dir of trees) { const why = await removeTree(dir, { lookup, leaving: id }); if (why) kept.push(`Tree kept: ${why}, in ${dir}`); }
+  if (kept.length) return kept.join('\n');
+  // Last, because Claude deletes the tree too, and ignored files with it, without a word.
+  try { await claude.remove(id); } catch (e) { if (!/no (session|job) matching/i.test(e.message)) return e.message; }
+  return null;
 }

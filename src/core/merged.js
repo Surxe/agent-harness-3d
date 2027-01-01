@@ -1,13 +1,16 @@
+// What GitHub says about a branch. Asked from this machine, as its gh user.
 import { execFile } from 'node:child_process';
-import { git } from './projects.js';
 
-const mergedHeads = (cwd, branch) => new Promise(resolve =>
-  execFile('gh', ['pr', 'list', '--head', branch, '--state', 'merged', '--json', 'headRefOid'], { cwd, timeout: 20_000 }, (err, out) =>
-    resolve(err ? [] : JSON.parse(out).map(p => p.headRefOid))));
+const pullRequests = (cwd, branch) => new Promise((resolve, reject) =>
+  execFile(process.env.OFFICE_GH ?? 'gh', ['pr', 'list', '--head', branch, '--state', 'all', '--json', 'number,state,headRefOid'], { cwd, timeout: 20_000 }, (err, out, stderr) =>
+    (err ? reject(new Error(`GitHub could not be asked: ${stderr.trim().split('\n')[0] || err.message}`)) : resolve(JSON.parse(out)))));
 
-// The commit that was merged, or null if anything in the tree is not part of that merge.
-export async function mergedCommit(tree, lookup = mergedHeads) {
-  if (await git(tree, 'status', '--porcelain')) return null;
-  const head = await git(tree, 'rev-parse', 'HEAD');
-  return (await lookup(tree, await git(tree, 'rev-parse', '--abbrev-ref', 'HEAD'))).includes(head) ? head : null;
+// Why this commit does not count as merged, or null if it is exactly what was merged. A squash merge leaves no other trace.
+export async function notMerged({ dir, branch, head }, lookup = pullRequests) {
+  if (!branch) return 'not on a branch';
+  const all = await lookup(dir, branch), open = all.find(p => p.state === 'OPEN'), merged = all.filter(p => p.state === 'MERGED');
+  if (open) return `pull request #${open.number} is open`;
+  if (merged.some(p => p.headRefOid === head)) return null;
+  if (merged.length) return `its commits are not the ones merged in #${merged[0].number}`;
+  return all.length ? `pull request #${all[0].number} was closed without merging` : `no pull request for ${branch}`;
 }

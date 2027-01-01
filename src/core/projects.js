@@ -27,9 +27,11 @@ export async function defaultProject() {
   return (await resolveProject(dir ?? HERE)).path;
 }
 
+export const projectsDir = async () => process.env.OFFICE_PROJECTS_DIR ?? config().projectsDir ?? path.dirname(await defaultProject());
+
 // The default first, then every git repo in the projects folder.
 export async function listProjects() {
-  const first = await defaultProject(), root = process.env.OFFICE_PROJECTS_DIR ?? config().projectsDir ?? path.dirname(first);
+  const first = await defaultProject(), root = await projectsDir();
   const found = fs.readdirSync(root).map(n => path.join(root, n)).filter(p => fs.existsSync(path.join(p, '.git')) && p !== first);
   return [first, ...found.sort((a, b) => a.localeCompare(b))];
 }

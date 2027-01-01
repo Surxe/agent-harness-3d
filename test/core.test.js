@@ -9,10 +9,10 @@ import { fileURLToPath } from 'node:url';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 process.env.OFFICE_CLAUDE = path.join(HERE, 'fake-claude.js');
 // A worker hired by the office can inherit these.
-delete process.env.OFFICE_PROJECT; delete process.env.OFFICE_PROJECTS_DIR;
+for (const k of ['OFFICE_PROJECT', 'OFFICE_PROJECTS_DIR', 'OFFICE_CONFIG']) delete process.env[k];
+process.env.OFFICE_GH = path.join(HERE, 'fake-gh.js');
 const { fire, hire, list } = await import('../src/core/workers.js');
 const { trim } = await import('../src/core/trim.js');
-const { mergedCommit } = await import('../src/core/merged.js');
 const ledger = await import('../src/core/ledger.js');
 const { defaultProject, listProjects } = await import('../src/core/projects.js');
 
@@ -22,7 +22,7 @@ const calls = () => fs.readFileSync(path.join(dir, 'calls'), 'utf8').trim().spli
 const git = (...a) => execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@localhost', ...a], { encoding: 'utf8' }).trim();
 beforeEach(() => {
   dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'office-'))); repo = path.join(dir, 'repo');
-  process.env.FAKE = dir; process.env.OFFICE_STATE_DIR = path.join(dir, 'state'); process.env.XDG_CONFIG_HOME = path.join(dir, 'config'); process.env.CLAUDE_CONFIG_DIR = path.join(dir, 'claude'); set({ nextId: 'aaaaaaaa' });
+  process.env.FAKE = dir; process.env.OFFICE_STATE_DIR = path.join(dir, 'state'); process.env.OFFICE_TRASH_DIR = path.join(dir, 'trash'); process.env.XDG_CONFIG_HOME = path.join(dir, 'config'); process.env.CLAUDE_CONFIG_DIR = path.join(dir, 'claude'); set({ nextId: 'aaaaaaaa' });
   fs.mkdirSync(repo); git('init', '-q', '-b', 'main'); git('commit', '-q', '--allow-empty', '-m', 'start');
 });
 
@@ -89,29 +89,19 @@ test('a tree someone else locked is kept', async () => {
   const home = await movedAway(); git('worktree', 'lock', home, '--reason', 'mine'); assert.match((await fire('aaaaaaaa')).kept, /locked/); assert.ok(fs.existsSync(home));
 });
 
-async function finished(refuse) {
-  const tree = path.join(repo, 'wt'); await hire({ project: repo }); git('worktree', 'add', '-q', '-b', 'work', tree);
-  execFileSync('git', ['-C', tree, '-c', 'user.name=t', '-c', 'user.email=t@localhost', 'commit', '-q', '--allow-empty', '-m', 'work']);
-  const head = execFileSync('git', ['-C', tree, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
-  set({ agents: [{ id: 'aaaaaaaa', state: 'done', cwd: tree }], refuse: refuse?.(head) }); return { tree, head };
+const merge = head => async () => [{ number: 7, state: 'MERGED', headRefOid: head }];
+async function finished() {
+  const tree = path.join(repo, '.claude/worktrees/wt'); await hire({ project: repo }); git('worktree', 'add', '-q', '-b', 'work', tree); commit(tree, 'work');
+  set({ agents: [{ id: 'aaaaaaaa', state: 'done', cwd: tree }] }); return { tree, head: execFileSync('git', ['-C', tree, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim() };
 }
 test('a finished worker stays at its desk after its pull request is merged', async () => {
-  const { head } = await finished(); assert.deepEqual(await trim({ lookup: async () => [head] }), []);
+  const { head } = await finished(); assert.deepEqual(await trim({ lookup: merge(head) }), []);
   assert.equal((await list())[0].status, 'done'); assert.ok(!calls().some(c => c.args[0] === 'rm'));
 });
-test('firing after a squash merge removes the tree', async () => {
-  const { head } = await finished(h => `Unpushed commits. Run claude rm aaaaaaaa --discard-unpushed ${h.slice(0, 12)}@tree1`);
-  assert.equal((await fire('aaaaaaaa', async () => [head])).kept, null); assert.ok(calls().some(c => c.args.includes('--discard-unpushed')));
-});
+test('firing after a squash merge removes the tree', async () => { const { tree, head } = await finished(); assert.equal((await fire('aaaaaaaa', merge(head))).kept, null); assert.ok(!fs.existsSync(tree)); });
 test('unmerged or newer work is never discarded', async () => {
-  const { tree, head } = await finished(h => `Run claude rm aaaaaaaa --discard-unpushed ${h.slice(0, 12)}@tree1`);
-  assert.match((await fire('aaaaaaaa', async () => ['f'.repeat(40)])).kept, /discard-unpushed/);
-  fs.writeFileSync(path.join(tree, 'new.txt'), 'x'); assert.equal(await mergedCommit(tree, async () => [head]), null);
-  assert.ok(!calls().some(c => c.args.includes('--discard-unpushed')));
-});
-test('a refusal for a different commit is not overridden', async () => {
-  const { head } = await finished(() => `Run claude rm aaaaaaaa --discard-unpushed ${'e'.repeat(12)}@tree1`);
-  assert.ok((await fire('aaaaaaaa', async () => [head])).kept);
+  const { tree, head } = await finished(); assert.match((await fire('aaaaaaaa', merge('f'.repeat(40)))).kept, /not pushed/); assert.ok(fs.existsSync(tree));
+  fs.writeFileSync(path.join(tree, 'new.txt'), 'x'); assert.deepEqual(await trim({ lookup: merge(head) }), []); fs.rmSync(path.join(tree, 'new.txt')); assert.deepEqual(await trim({ lookup: merge(head) }), ['boris']); assert.ok(!fs.existsSync(tree));
 });
 test('desks are kept until fired, then reused lowest first', async () => {
   for (const id of ['a1', 'a2', 'a3']) ledger.record('hired', id, { name: id }); ledger.record('fired', 'a2', { kept: 'dirty' }); ledger.record('hired', 'a4', { name: 'a4' });

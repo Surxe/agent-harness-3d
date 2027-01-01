@@ -16,6 +16,10 @@ test('swapping keeps the terminal open', async () => {
 test('leaving Claude by any route comes back to the worker', async () => {
   for (const leave of [['ArrowLeft'], ['Control+z']]) { await o.page.waitForTimeout(300); await o.key(...leave); await until(async () => /work one[\s\S]*❯/.test(await o.screen()) && !/New sessions/.test(await o.screen())); }
 });
+test('also when Claude\'s list is longer than the terminal, so its header is out of sight', async () => {
+  o.setState({ longList: true }); const n = await o.eval(() => office.panes.get(office.cur).rejoined); await o.page.waitForTimeout(300); await o.key('ArrowLeft');
+  await until(() => o.page.evaluate(m => office.panes.get(office.cur).rejoined > m, n), 'the page to notice'); await o.sees(/work one[\s\S]*❯/); o.setState({});
+});
 test('Ctrl+Shift+Up closes it, and room keys work again', async () => {
   await o.key('Control+Shift+ArrowUp'); await until(() => o.eval(() => !office.typing)); await o.key('Tab'); await o.atDesk(2); assert.equal(await o.screen(), '');
 });

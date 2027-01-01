@@ -30,7 +30,7 @@ else if (cmd === '--bg') {
   if (/slowly/.test(prompt)) await new Promise(r => setTimeout(r, 700));
   if (state.live) save(steer({ id: nid, sessionId: `${nid}-0000-4000-8000-000000000000`, name, nameSource: named ? 'user' : undefined, prompt, cwd: process.cwd(), kind: 'background', startedAt: Date.now(), pid: 999999999, log: [`Started on: ${prompt}`] }, prompt));
   console.log(`backgrounded · ${nid}`);
-} else if (cmd === 'stop') { const a = load(id); if (a) save({ ...a, state: 'stopped', status: undefined, pid: undefined }); }
+} else if (cmd === 'stop') { const a = load(id); if (a) save({ ...a, state: 'stopped', status: undefined, pid: undefined }); if (state.slowStop) await new Promise(r => setTimeout(r, 1500)); }
 else if (cmd === 'rm') {
   if (state.refuse && !more.includes('--discard-unpushed')) fail(state.refuse);
   const a = load(id); if (a && /unsaved/.test(a.prompt)) fail(`kept ${id}: its worktree has uncommitted changes`);
@@ -38,9 +38,10 @@ else if (cmd === 'rm') {
 } else if (cmd === 'logs') { const a = load(id); if (!a) fail('No session'); process.stdout.write(screen(a, 120, 40)); }
 else if (cmd === 'attach') {
   let a = load(id), input = '', mode = 0, list = false, last = ''; if (!a) fail(`No session matching '${id}'`);
+  if (a.state === 'stopped') fs.appendFileSync(path.join(dir, 'woken'), `${id}\n`); // Real Claude starts a stopped session again.
   const MODES = ['manual mode', 'accept edits on', 'plan mode on'], out = s => process.stdout.write(s), size = () => [process.stdout.columns, process.stdout.rows];
-  const paint = force => { const s = list ? '\x1b[2J\x1b[H  Claude Code v0.0.0\r\n  New sessions: Fake · /tmp\r\n\r\n  Completed' : screen(a, ...size(), input, MODES[mode]); if (force || s !== last) out((last = s)); };
-  process.stdin.setRawMode(true); process.stdout.on('resize', () => paint(true)); setInterval(() => { a = load(id) ?? process.exit(0); paint(); }, 100); paint();
+  const paint = force => { const s = list ? `\x1b[2J\x1b[H${state.longList ? '  ✻ someone else\r\n'.repeat(3) : '  Claude Code v0.0.0\r\n  New sessions: Fake · /tmp\r\n\r\n'}  Completed${state.longList ? `\r\n${'─'.repeat(40)}\r\n❯ describe a task for a new session\r\n${'─'.repeat(40)}\r\n  session still running · enter to return · ? for shortcuts` : ''}` : screen(a, ...size(), input, MODES[mode]); if (force || s !== last) out((last = s)); };
+  process.stdin.setRawMode(true); process.stdout.on('resize', () => paint(true)); setInterval(() => { a = load(id) ?? process.exit(0); if (a.state === 'stopped') process.exit(0); paint(); }, 100); paint();
   // Keys sent close together can arrive as one piece.
   process.stdin.on('data', d => { for (const k of d.toString().match(/\x1b\[200~[^]*?\x1b\[201~|\x1b\[[\d;]*[A-Za-z]|\x1b\r|[\x00-\x1f\x7f]|[^\x00-\x1f\x7f]+/g) ?? []) press(k); });
   const press = k => {
