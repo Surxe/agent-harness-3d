@@ -26,9 +26,9 @@ const hire = async (prompt, permissionMode) => { const r = await page.evaluate(b
 
 // A pull request that was really squash-merged, in a throwaway clone.
 async function sweepsReal() {
-  const run = (cmd, ...a) => execFileSync(cmd, a, { encoding: 'utf8' }).trim(), main = (await resolveProject(process.cwd())).path, clone = path.join(near, 'clone');
+  const run = (cmd, ...a) => execFileSync(cmd, a, { encoding: 'utf8' }).trim(), clone = path.join(near, 'clone');
   const [pr] = JSON.parse(run('gh', 'pr', 'list', '--state', 'merged', '--limit', '1', '--json', 'number,headRefName,headRefOid')), g = (...a) => run('git', '-C', clone, ...a);
-  run('git', 'clone', '-q', '--no-hardlinks', main, clone); g('remote', 'set-url', 'origin', run('git', 'remote', 'get-url', 'origin')); g('fetch', '-q', '--prune', 'origin', '+refs/heads/*:refs/remotes/origin/*', `refs/pull/${pr.number}/head`);
+  run('git', 'clone', '-q', run('git', 'remote', 'get-url', 'origin'), clone); g('fetch', '-q', 'origin', `refs/pull/${pr.number}/head`);
   const tree = path.join(clone, '.claude/worktrees/real'); g('worktree', 'add', '-q', '-b', pr.headRefName, tree, pr.headRefOid); let squashed = false; try { g('merge-base', '--is-ancestor', pr.headRefOid, 'origin/main'); } catch { squashed = true; }
   const [look] = await survey({ projects: [clone] }); ok('a tree GitHub squash-merged would go', squashed && look.why === null, `#${pr.number}, ${look.why ?? pr.headRefName}`);
   run('git', '-C', tree, '-c', 'user.name=t', '-c', 'user.email=t@localhost', 'commit', '-q', '--allow-empty', '-m', 'later'); ok('not with a later commit', /not the ones merged/.test((await sweep({ projects: [clone] }))[0].why)); run('git', '-C', tree, 'reset', '-q', '--hard', pr.headRefOid);
