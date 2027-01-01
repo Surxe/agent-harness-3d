@@ -36,9 +36,10 @@ const HELP = `office: run Claude Code sessions as workers
   office dev [--port 4173]
                        the same, and swap in changes to this repo as they are saved
   office up            start "office dev" in the background if needed, and print its link
-  office down          stop it; workers keep going`;
+  office down          stop it; workers keep going
+  office --version     which version this is`;
 const { values: o, positionals: [cmd, ...rest] } = parseArgs({ allowPositionals: true, options: {
-  project: { type: 'string' }, model: { type: 'string' }, base: { type: 'string' }, todo: { type: 'string', multiple: true }, 'permission-mode': { type: 'string' }, window: { type: 'string' }, port: { type: 'string' }, json: { type: 'boolean' }, 'dry-run': { type: 'boolean' }, standby: { type: 'boolean' }, repo: { type: 'string' }, auto: { type: 'boolean' }, help: { type: 'boolean', short: 'h' } } });
+  project: { type: 'string' }, model: { type: 'string' }, base: { type: 'string' }, todo: { type: 'string', multiple: true }, 'permission-mode': { type: 'string' }, window: { type: 'string' }, port: { type: 'string' }, json: { type: 'boolean' }, 'dry-run': { type: 'boolean' }, standby: { type: 'boolean' }, repo: { type: 'string' }, auto: { type: 'boolean' }, help: { type: 'boolean', short: 'h' }, version: { type: 'boolean', short: 'v' } } });
 
 async function tidy(dry) {
   const before = dry ? [] : await trim(), missed = [], trash = [];
@@ -50,7 +51,8 @@ async function tidy(dry) {
 }
 
 try {
-  if (o.help || !cmd) console.log(HELP);
+  if (o.version) console.log(JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version);
+  else if (o.help || !cmd) console.log(HELP);
   // Inside a worker, this variable names the session doing the hiring.
   else if (cmd === 'spawn') { const w = await hire({ project: o.project, model: o.model, base: o.base, todos: o.todo, permissionMode: o['permission-mode'], prompt: rest.join(' ') === '-' ? readFileSync(0, 'utf8').trim() : rest.join(' '), parent: process.env.CLAUDE_CODE_SESSION_ID ?? null }); console.log(`${w.name} hired in ${w.project} (${w.id})`); }
   else if (cmd === 'context') { const window = Number(o.window ?? 1_000_000), used = contextOf(process.env.CLAUDE_CODE_SESSION_ID); console.log(`${used} tokens, ${(100 * used / window).toFixed(1)}% of ${window}`); }

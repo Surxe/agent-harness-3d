@@ -63,6 +63,8 @@ function processIn(dir, except) {
   for (const p of pids()) try { if (!(except && isUnder(p, except)) && within(fs.readlinkSync(`/proc/${p}/cwd`), dir)) return `${fs.readFileSync(`/proc/${p}/comm`, 'utf8').trim().replace(/^\d+\.\d+\.\d+$/, 'claude')} (process ${p})`; } catch { /* Ended, or someone else's. */ }
   return null;
 }
+// An office started from a tree, by whichever copy of this code. Moving the tree would take the office down.
+const officeIn = dir => pids().find(p => { try { const a = fs.readFileSync(`/proc/${p}/cmdline`, 'utf8').split('\0'), i = a.findIndex(x => x.endsWith('/bin/office.js')); return i > 0 && within(a[i], dir) && ['dev', 'serve'].includes(a[i + 1]); } catch { return false; } });
 // Someone has this session open, here or in any other terminal.
 const isOpen = id => pids().some(p => { try { const a = fs.readFileSync(`/proc/${p}/cmdline`, 'utf8').split('\0'), i = a.indexOf('attach'); return i > 0 && a[i + 1] === id; } catch { return false; } });
 // A worker that has finished, and can be moved out of a tree without cutting anything off. Returns why not, or null.
@@ -107,6 +109,7 @@ export async function whyKept(t, { lookup, leaving = null, discard = false } = {
   try {
     if ((await treesIn(t.repo)).some(o => o.dir !== t.dir && within(o.dir, t.dir))) return 'another tree is inside it';
     if (within(HERE, t.dir)) return 'this office runs from it';
+    const office = officeIn(t.dir); if (office) return `an office runs from it (process ${office})`;
     const pid = lockPid(t), sessions = await claude.list(), own = leaving && sessions.find(s => s.id === leaving)?.pid, inside = sessions.filter(s => s.id !== leaving && s.pid && within(s.cwd, t.dir)), staff = ledger.read();
     // One of the office's own workers sitting in it is no obstacle once it is done: `vacate` moves it out.
     const sitter = !leaving && inside.length === 1 && staff.has(inside[0].id) && !staff.get(inside[0].id).firedAt && (!pid || !claude.alive(pid) || pid === inside[0].pid) ? inside[0] : null;

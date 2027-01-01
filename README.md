@@ -5,11 +5,13 @@ a desk, and shows its real terminal on its monitor. The room grows as you hire.
 
 ## Use
 
+It runs on Linux and needs Node 22, git and Claude Code, signed in. [Cleaning up trees](#trees) and [merges](#after-a-merge) also need `gh`, signed in.
+
     npm install
     npm start          # prints a link to open
 
 Or `node bin/office.js up` starts it in the background, unless it is already running, and prints the link. That is
-what a desktop icon should run. `office down` stops it. Its log is in `~/.local/state/agent-office/`.
+what a desktop icon should run. `node bin/office.js down` stops it, and `--help` lists every command. Its log is in `~/.local/state/agent-office/`.
 
 A worker goes by the title Claude gives its session, the same one `/resume` shows, with a short name like boris beside it. The
 short name belongs to the office: it is also the name of the worker's tree. Until Claude has written a title, it stands alone.
@@ -81,16 +83,24 @@ conversation, and waits for you to say something.
 
 Workers on a [server](#workers-on-a-server) come back there.
 
-## Machine settings
+## Settings
 
-Workers are hired into this repo unless `~/.config/agent-office/config.json` says otherwise:
+Settings are per machine, in `~/.config/agent-office/config.json`. All are optional. Changes count within seconds, without a restart:
 
     { "project": "/path/to/start/in", "projectsDir": "/path/to/your/repos" }
 
-`project` is the default in the form and for `office spawn`. Repos in `projectsDir` are listed after it.
-For a second computer, see [Workers on a server](#workers-on-a-server).
-`OFFICE_PROJECT` and `OFFICE_PROJECTS_DIR` override both. `"trash": "/some/folder"` moves the trash; it must be on the same disk as
-the repos.
+| Setting | What it does | Without it |
+|---|---|---|
+| `project` | Where workers start by default | This repo |
+| `projectsDir` | Its repos are listed in the form, and their [trees](#trees) cleaned up | The folder this repo is in |
+| `trash` | Where removed trees go. It must be on the same disk as the repos | `.office-trash` in `projectsDir` |
+| `sweep` | `true` removes merged trees every hour | Only `office trim` does |
+| `todo` | The command for [todos](#todos) | No todos |
+| `merged` | `true` finishes up [after a merge](#after-a-merge) | Merges are only shown |
+| `syncBox` | The command that brings other computers up to date after a merge | That step is skipped |
+| `server` | A second computer for [workers](#workers-on-a-server) | None |
+
+`OFFICE_PROJECT` and `OFFICE_PROJECTS_DIR` override the first two.
 
 ## Restarts
 
@@ -132,12 +142,12 @@ repo has nothing to branch, so workers hired there share it and get no tree.
   it changes anything.
 
 `office trim --dry-run` lists what would go in every repo, here and on the [server](#workers-on-a-server), and why the rest stays. `office trim` does it. To have the office do
-it every hour and after each firing, add `"sweep": true` to its [settings](#machine-settings).
+it every hour and after each firing, add `"sweep": true` to its [settings](#settings).
 
 ## After a merge
 
 The office looks once a minute at every pull request its workers opened, in any repo and also after they were fired. A merge
-shows on the worker's sign and in the list. With `"merged": true` in the [settings](#machine-settings) the office then also:
+shows on the worker's sign and in the list. With `"merged": true` in the [settings](#settings) the office then also:
 
 1. Closes the todos named in the pull request, each on a line like `Closes-todo: t-0279`, by running `<todo> done t-0279`.
 2. Updates the main checkout, if it is on its default branch, has no uncommitted changes and no commits of its own.
@@ -151,7 +161,7 @@ every hour, or when you press Try again. `office merged` does all this now, with
 
 ## Workers on a server
 
-Workers can also run on another computer that `ssh` reaches without a password. Add it to the [settings](#machine-settings):
+Workers can also run on another computer that `ssh` reaches without a password. Add it to the [settings](#settings):
 
     { "server": { "host": "home-server", "project": "/srv/dev", "projectsDir": "/srv/dev/repos" } }
 
@@ -169,7 +179,7 @@ it, under the server's name. In a shell: `office spawn --project home-server:/sr
 
 ## Todos
 
-Set `"todo": "/path/to/todo"` in the [settings](#machine-settings), the same command that closes them [after a merge](#after-a-merge).
+Set `"todo": "/path/to/todo"` in the [settings](#settings), the same command that closes them [after a merge](#after-a-merge).
 The office runs `<todo> list` for the table of open ones and `<todo> show <id>` for one as JSON, and never changes them here.
 
 The worker's first prompt is what you typed plus the full text of each todo. It is told to put `Closes-todo: <id>` in its pull request
