@@ -3,12 +3,13 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { serverConfig, serverReal } from './server.js';
 import { todosReal } from './todos.js';
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'office-e2e-')), shots = process.env.OFFICE_E2E_SHOTS;
 process.env.OFFICE_STATE_DIR = path.join(tmp, 'state'); process.env.OFFICE_PROJECT = process.env.OFFICE_E2E_PROJECT ?? process.cwd();
 // Nothing here may touch real trees or the real trash. Moving needs the same disk, so this sits next to the repos.
 const { resolveProject } = await import('../../src/core/projects.js'), near = fs.mkdtempSync(path.join(path.dirname((await resolveProject(process.env.OFFICE_PROJECT)).path), '.office-e2e-'));
-process.env.OFFICE_TRASH_DIR = path.join(near, 'trash'); process.env.OFFICE_CONFIG = path.join(tmp, 'config.json'); fs.writeFileSync(process.env.OFFICE_CONFIG, '{"sweep":false}');
+process.env.OFFICE_TRASH_DIR = path.join(near, 'trash'); process.env.OFFICE_CONFIG = path.join(tmp, 'config.json'); fs.writeFileSync(process.env.OFFICE_CONFIG, JSON.stringify({ sweep: false, server: serverConfig }));
 const { launch } = await import('../page/office.js'); const { serve } = await import('../../src/server/index.js'); const core = await import('../../src/core/workers.js'), claude = await import('../../src/core/claude.js'); const { homeTree, treeAt, vacate, whyKept } = await import('../../src/core/trees.js'), { afterMerges } = await import('../../src/core/after.js'), { defaultBranch, update } = await import('../../src/core/checkout.js'), { survey, sweep } = await import('../../src/core/sweep.js'), { contents } = await import('../../src/core/trash.js');
 
 let failed = 0; const t0 = Date.now(), hired = [];
@@ -80,7 +81,7 @@ try {
   const titles = () => Promise.all([mover, asker, typist].map(async i => (await about(i)).title)); ok('workers hired with a task have titles too', await until(async () => (await titles()).every(Boolean), 15_000), (await titles()).join(', '));
   const kept = (await about(asker)).title, sessionId = (await claude.list()).find(s => s.id === asker).sessionId; await claude.stop(asker); await claude.carryOn({ sessionId, cwd: (await about(asker)).cwd }, 'Reply with only the word: back');
   ok('a worker brought back keeps its title', await until(async () => /back/i.test((await about(asker)).doing ?? '') && (await about(asker)).status === 'done', 25_000) && (await about(asker)).title === kept, kept);
-  await core.fire(blank); if (homes.length) await Promise.all([mergesReal(), todosReal({ tmp, core, hired, ok, until })]);
+  await core.fire(blank); if (homes.length) await Promise.all([mergesReal(), todosReal({ tmp, core, hired, ok, until }), serverReal({ office, browser, core, claude, hired, ok, until })]);
 
   // Real Claude has to accept a tree made from another branch, and load the plugin that lets workers hire.
   const git = (cwd, ...a) => execFileSync('git', ['-C', cwd, ...a], { encoding: 'utf8' }).trim(), here = git(process.cwd(), 'branch', '--show-current');

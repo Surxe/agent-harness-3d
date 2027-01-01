@@ -3,6 +3,7 @@ import path from 'node:path';
 import { config } from './config.js';
 import * as ledger from './ledger.js';
 import { listProjects } from './projects.js';
+import { hostOf } from './server.js';
 import { homeTree, removeTree, treesIn, vacate, whyKept } from './trees.js';
 
 // Off until the config says otherwise. `office trim` works either way.
@@ -10,7 +11,7 @@ export const sweeps = () => config().sweep === true;
 
 // Every tree, with why it stays or null if it can go. Changes nothing.
 export async function survey({ lookup, projects } = {}) {
-  const fired = [...ledger.read().values()].filter(w => w.firedAt && w.kept), found = [];
+  const fired = [...ledger.read().values()].filter(w => w.firedAt && w.kept && !hostOf(w)), found = [];
   for (const repo of projects ?? (await listProjects())) for (const t of await treesIn(repo).catch(() => [])) {
     const leaving = fired.find(w => homeTree(w) === t.dir || w.trees?.includes(t.dir))?.id ?? null;
     found.push({ ...t, name: `${path.basename(repo)}/${path.basename(t.dir)}`, leaving });

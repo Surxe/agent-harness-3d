@@ -5,6 +5,7 @@ export const STATUS = {
   working: { label: 'Working', icon: '⋯', color: '#6cb2ff' },
   failed: { label: 'Failed', icon: '×', color: '#ff6b6b' },
   stopped: { label: 'Stopped', icon: '×', color: '#a5a2aa' },
+  away: { label: 'Out of reach', icon: '?', color: '#a5a2aa' },
   missing: { label: 'Missing', icon: '?', color: '#a5a2aa' },
   fired: { label: 'Fired, tree kept', icon: '×', color: '#a5a2aa' },
 };

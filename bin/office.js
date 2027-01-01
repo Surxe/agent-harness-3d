@@ -14,6 +14,7 @@ const HELP = `office: run Claude Code sessions as workers
 
   office spawn [--project <path>] [--model <name>] "<prompt>"
                        start a worker in its own tree. Use - to read the prompt from stdin
+                       --project <server>:<path> starts it on the server in the config, <server>: in its default folder
       --base <branch>  start the tree from this branch instead of the default one
       --todo <id>      give it this open todo, such as t-0279. Repeat it for more; the prompt is then optional
       --permission-mode <mode>
@@ -47,7 +48,7 @@ try {
   // Inside a worker, this variable names the session doing the hiring.
   else if (cmd === 'spawn') { const w = await hire({ project: o.project, model: o.model, base: o.base, todos: o.todo, permissionMode: o['permission-mode'], prompt: rest.join(' ') === '-' ? readFileSync(0, 'utf8').trim() : rest.join(' '), parent: process.env.CLAUDE_CODE_SESSION_ID ?? null }); console.log(`${w.name} hired in ${w.project} (${w.id})`); }
   else if (cmd === 'context') { const window = Number(o.window ?? 1_000_000), used = contextOf(process.env.CLAUDE_CODE_SESSION_ID); console.log(`${used} tokens, ${(100 * used / window).toFixed(1)}% of ${window}`); }
-  else if (cmd === 'list') { const all = await list(); console.log(o.json ? JSON.stringify(all, null, 2) : all.map(w => `${w.id}  ${w.status.padEnd(8)} ${w.name.padEnd(9)} ${w.title ? `${heading(w)}: ` : ''}${describe(w).slice(0, 60)}${w.parentName ? `  (hired by ${w.parentName})` : ''}`).join('\n') || 'No workers'); }
+  else if (cmd === 'list') { const all = await list(); console.log(o.json ? JSON.stringify(all, null, 2) : all.map(w => `${w.id}  ${w.status.padEnd(8)} ${w.name.padEnd(9)} ${w.host === 'local' ? '' : `on ${w.host} `}${w.title ? `${heading(w)}: ` : ''}${describe(w).slice(0, 60)}${w.parentName ? `  (hired by ${w.parentName})` : ''}`).join('\n') || 'No workers'); }
   else if (cmd === 'fire') { const r = await fire(rest[0]); console.log(r.kept ? `Session ended. Tree kept:\n${r.kept}` : 'Session ended and tree removed'); }
   else if (cmd === 'trim') await tidy(o['dry-run']);
   else if (cmd === 'merged') { const did = await afterMerges({ act: !o.auto || settles(), repo: o.repo, all: !o.auto && !o.repo }); console.log(did ? did.join('\n') || 'Nothing new was merged' : 'Another office is already doing this'); }

@@ -13,7 +13,7 @@ export function pickTodos(dialog, projects, busy) {
     if (!todos) return; const words = find.value.toLowerCase().split(/\s+/).filter(Boolean), hit = t => words.every(w => `${t.id} ${t.type} ${t.tags.join(' ')} ${t.title}`.toLowerCase().includes(w));
     const shown = todos.filter(t => chosen.has(t.id) || hit(t)); list.replaceChildren(...(shown.length ? shown.map(row) : [el('p', {}, todos.length ? 'No open todo matches.' : 'No open todos.')]));
   };
-  form.reset(); where.replaceChildren(...[...projects.options].map(o => new Option(o.text, o.value))); where.value = projects.value; count();
+  form.reset(); where.replaceChildren(...[...projects.children].map(c => c.cloneNode(true))); where.value = projects.value; count();
   list.replaceChildren(el('p', {}, 'Loading…')); find.oninput = draw; dialog.showModal(); find.focus();
   // Enter in the search box would otherwise hire at once.
   find.onkeydown = e => { if (e.key === 'Enter') e.preventDefault(); };

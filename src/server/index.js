@@ -16,6 +16,7 @@ import { canJoin, prs, read } from '../core/ledger.js';
 import { linkToken } from '../core/saved.js';
 import { sweep, sweeps } from '../core/sweep.js';
 import { purge } from '../core/trash.js';
+import { hostOf, hosts as servers, lastLook, locate, look as lookAt, projectsThere, quote, viewer } from '../core/server.js';
 import { openTodos } from '../core/todos.js';
 import { trim } from '../core/trim.js';
 import { fire, hire, list } from '../core/workers.js';
@@ -24,7 +25,7 @@ import { Screens } from './screens.js';
 
 const OFFICE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../bin/office.js');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css' };
-const POLL_MS = 1500, ALONE_MS = 15_000, TRIM_MS = 5 * 60_000, SWEEP_MS = 60 * 60_000, MERGE_MS = 60_000, DRAIN_MS = 30_000, MONTH = 30 * 86_400;
+const POLL_MS = 1500, ALONE_MS = 15_000, TRIM_MS = 5 * 60_000, SWEEP_MS = 60 * 60_000, MERGE_MS = 60_000, DRAIN_MS = 30_000, FAR_TICK_MS = 500, FAR_MS = 3000, FAR_AWAY_MS = 8000, FAR_IDLE_MS = 60_000, MONTH = 30 * 86_400;
 
 // `standby` is awaited once everything is loaded and before the port is taken, so a new version can wait for the old.
 export async function serve({ port = 4173, log = console.log, standby } = {}) {
@@ -58,7 +59,7 @@ export async function serve({ port = 4173, log = console.log, standby } = {}) {
       let raw = ''; for await (const chunk of req) { raw += chunk; if (raw.length > 1e6) return send(413, '{}'); }
       const body = JSON.parse(raw || '{}');
       if (url.pathname === '/api/hire') {
-        if (!projects.includes(body.project)) return send(400, JSON.stringify({ error: 'Unknown project' }));
+        if (!known(body.project)) return send(400, JSON.stringify({ error: 'Unknown project' }));
         const w = await hire({ project: body.project, prompt: body.prompt?.trim(), todos: body.todos, model: body.model || undefined, permissionMode: body.permissionMode || undefined });
         await refresh(); return send(200, JSON.stringify(w));
       }
@@ -68,14 +69,24 @@ export async function serve({ port = 4173, log = console.log, standby } = {}) {
     } catch (e) { send(e.untrusted ? 409 : 500, JSON.stringify({ error: e.message, untrusted: !!e.untrusted })); }
   });
 
+  const there = () => { try { return projectsThere(); } catch (e) { log(e.message); return []; } }, all = () => [...projects, ...there()], known = p => all().includes(p);
+  const away = () => { const gone = servers().filter(h => lastLook(h)?.away); return gone.length ? { name: gone[0], why: lastLook(gone[0]).why } : null; };
   const push = ws => ws.send(last);
-  function publish() { const now = JSON.stringify({ build: buildId(), problem, projects, unfinished: unfinished(), settling: !!settling, workers }); if (now !== last) { last = now; watchers.forEach(push); } }
+  function publish() { const now = JSON.stringify({ build: buildId(), problem, projects: all(), server: away(), unfinished: unfinished(), settling: !!settling, workers }); if (now !== last) { last = now; watchers.forEach(push); } }
   // An answer that was asked for earlier can arrive later, and would bring a fired worker back for a moment.
   let asks = 0, shown = 0;
-  async function refresh() { const ask = ++asks; try { const now = await list(); if (ask > shown) { shown = ask; workers = now; if (recovered) remember(workers); } } finally { publish(); } }
+  async function refresh() { const ask = ++asks; try { const now = await list({ fresh: false }); if (ask > shown) { shown = ask; workers = now; if (recovered) remember(workers); } } finally { publish(); } }
   let polling = false, polled = 0, recovered = false; // Until then, the last office's record of who was running is still needed.
   // With no page open it still looks now and then, so it knows who was working if the computer goes down.
   const look = async () => { if (polling || (!watchers.size && Date.now() - polled < ALONE_MS)) return; polling = true; polled = Date.now(); try { await refresh(); } catch (e) { log(`Could not read sessions: ${e.message}`); } polling = false; };
+  // Servers are looked at on the side, and `list` uses what was found. Seldom when there is nobody to see it or nobody works there.
+  let looking = false, looked = 0, closing = false; const found = () => JSON.stringify(servers().map(h => ({ ...lastLook(h), began: 0 })));
+  const restFar = () => (servers().some(h => lastLook(h)?.away) ? FAR_AWAY_MS : !(workers ?? []).some(w => hostOf(w) && !w.firedAt) ? FAR_IDLE_MS : watchers.size ? FAR_MS : ALONE_MS);
+  async function lookFar() {
+    if (looking || Date.now() - looked < restFar()) return; looking = true; const before = found();
+    try { await Promise.all(servers().map(lookAt)); if (!closing && found() !== before) await refresh(); } catch (e) { log(`Could not read the server's sessions: ${e.message}`); }
+    looking = false; looked = Date.now();
+  }
   // One at a time. Every five minutes it retries the trees of fired workers; stray trees in all repos are looked for once
   // an hour, and in the repo of a worker that was just fired.
   let cleaning = Promise.resolve(), swept = 0;
@@ -106,18 +117,19 @@ export async function serve({ port = 4173, log = console.log, standby } = {}) {
       const url = new URL(req.url, 'http://local'), [, kind, id] = url.pathname.split('/');
       if (kind === 'events') { watchers.add(ws); ws.on('close', () => watchers.delete(ws)); push(ws); for (const [id, s] of screens.latest) ws.send(JSON.stringify({ screen: { id, ...s } })); ws.on('message', m => { const was = ws.hidden; ws.hidden = !!JSON.parse(m).hidden; if (was && !ws.hidden) { push(ws); for (const [id, s] of screens.latest) ws.send(JSON.stringify({ screen: { id, ...s } })); } }); return refresh().catch(() => {}); }
       if (kind === 'attach' && !canJoin(id)) return ws.close(4000, 'This worker is being fired');
-      if (kind === 'attach' && /^[0-9a-f]{8}$/.test(id)) return terminal(ws, url, ['attach', id], process.cwd(), id);
+      if (kind === 'attach' && /^[0-9a-f]{8}$/.test(id)) { const host = hostOf(read().get(id)); return terminal(ws, url, ['attach', id], process.cwd(), id, host && viewer(host, `exec claude attach ${id}`)); }
       // Claude's own trust prompt, answered by the person at the keyboard.
-      if (kind === 'trust' && projects.includes(url.searchParams.get('project'))) return terminal(ws, url, [], url.searchParams.get('project'));
+      if (kind === 'trust' && known(url.searchParams.get('project'))) { const { host, dir } = locate(url.searchParams.get('project')); return terminal(ws, url, [], host ? process.cwd() : dir, null, host && viewer(host, `cd ${quote(dir)} && exec claude`)); }
       ws.close(4004, 'Unknown terminal');
     });
   });
-  function terminal(ws, url, args, cwd, id) {
+  function terminal(ws, url, args, cwd, id, there) {
     const size = (v, d) => Math.min(500, Math.max(2, Number(v) || d));
-    const term = pty.spawn(CLAUDE, args, { name: 'xterm-256color', cwd, env: { ...cleanEnv(), COLORTERM: 'truecolor' }, cols: size(url.searchParams.get('cols'), 100), rows: size(url.searchParams.get('rows'), 30), encoding: null });
+    const term = pty.spawn(...(there || [CLAUDE, args]), { name: 'xterm-256color', cwd, env: { ...cleanEnv(), COLORTERM: 'truecolor' }, cols: size(url.searchParams.get('cols'), 100), rows: size(url.searchParams.get('rows'), 30), encoding: null });
     let open = true; if (id) screens.attached(id, term);
     term.onData(d => { ws.send(d); if (ws.bufferedAmount > 1 << 20) { term.pause(); const t = setInterval(() => { if (ws.bufferedAmount < 1 << 18) { clearInterval(t); if (open) term.resume(); } }, 20); } });
-    term.onExit(() => { open = false; ws.close(4000, 'Terminal closed'); });
+    // ssh itself ends with 255. The worker is still there, so the page tries again.
+    term.onExit(({ exitCode }) => { open = false; ws.close(there && exitCode === 255 ? 4001 : 4000, 'Terminal closed'); });
     ws.on('message', m => { if (!open) return; const { d, cols, rows } = JSON.parse(m);
       // The process can be gone a moment before we hear that it ended.
       try { if (d !== undefined) term.write(d); else term.resize(size(cols, 100), size(rows, 30)); } catch (e) { log(`Terminal ${id ?? 'for trust'} has ended: ${e.message}`); } });
@@ -131,10 +143,11 @@ export async function serve({ port = 4173, log = console.log, standby } = {}) {
   recovered = true; polled = 0; await look();
   await new Promise((ok, bad) => server.once('error', bad).listen(port, '127.0.0.1', ok));
   const poll = setInterval(look, POLL_MS), trimmer = setInterval(() => clean(), TRIM_MS), merger = setInterval(() => afterMerges(), MERGE_MS); merged = [...prs().values()].filter(p => p.mergedAt).length; clean(); afterMerges();
+  const far = setInterval(lookFar, FAR_TICK_MS); lookFar();
   const link = `http://127.0.0.1:${server.address().port}/?token=${token}`; log(`Office open: ${link}`);
   // Lets go of the port and the pages at once, but finishes a hire or a firing that is under way.
   async function close() {
-    clearInterval(poll); clearInterval(trimmer); clearInterval(merger); screens.stop();
+    closing = true; clearInterval(far); clearInterval(poll); clearInterval(trimmer); clearInterval(merger); screens.stop();
     const done = new Promise(ok => server.close(ok)), idle = setInterval(() => server.closeIdleConnections(), 50), force = setTimeout(() => server.closeAllConnections(), DRAIN_MS);
     for (const c of wss.clients) { c.close(1012, 'Office restarting'); setTimeout(() => c.terminate(), 200); }
     await done; clearInterval(idle); clearTimeout(force); await cleaning;

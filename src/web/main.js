@@ -3,7 +3,7 @@ import { neighbour } from '../room/desks.js';
 import { createRoom } from '../room/scene.js';
 import { heading } from '../shared/describe.js';
 import { snapshot } from '../shared/snapshot.js';
-import { drawList, el } from './list.js';
+import { at as hostOf, drawList, el } from './list.js';
 import * as saved from './saved.js';
 import { Pane } from './terminal.js';
 import { pickTodos } from './todos.js';
@@ -32,7 +32,7 @@ const unread = w => ['needs', 'done', 'failed'].includes(w.status) && w.id !== c
 
 function draw() {
   drawList($('#workers'), workers, { cur, unread, onPick: id => select(id) });
-  const w = worker(cur); $('#bar b').textContent = w ? heading(w) : (trust ? 'Trust this project' : ''); $('#bar small').textContent = w ? (w.title ? `${w.name} · ` : '') + w.project.split('/').pop() + (w.tree ? '' : ' · no tree of its own') : trust ? 'Answer Claude below. The worker starts once you accept.' : '';
+  const w = worker(cur); $('#bar b').textContent = w ? heading(w) : (trust ? 'Trust this project' : ''); $('#bar small').textContent = w ? (w.title ? `${w.name} · ` : '') + (hostOf(w) ? `${hostOf(w)} · ` : '') + w.project.split('/').pop() + (w.tree ? '' : ' · no tree of its own') : trust ? 'Answer Claude below. The worker starts once you accept.' : '';
   $('#fire').hidden = $('#toggle').hidden = !w; $('#toggle').textContent = typing ? 'Close terminal' : 'Open terminal'; $('#empty').hidden = seated().length > 0 || !!trust;
   const waiting = workers.filter(unread).length; document.title = `${waiting ? `(${waiting}) ` : ''}Agent office`; remember();
 }
@@ -40,7 +40,7 @@ function draw() {
 // ---- moving and terminals
 function select(id, { open = typing } = {}) {
   const w = worker(id); if (!w || w.desk === null) return;
-  closeTrust(); if (cur !== id) panes.get(cur)?.hide(); cur = id; seen.set(id, w.status);
+  closeTrust(); if (cur !== id) panes.get(cur)?.hide(); cur = id; if (w.status !== 'away') seen.set(id, w.status);
   // Join the terminal right away, so it is ready by the time the camera arrives.
   setTyping(open); if (room && (room.overview || room.standing !== w.desk || !room.settled)) { document.body.classList.add('travelling'); room.settled = true; room.goTo(w.desk); }
   draw();
@@ -67,6 +67,8 @@ function nextWaiting() {
 // Ctrl+Z and /exit detach. The session is still running, so join it again.
 function closed(id, code) {
   const p = panes.get(id), red = s => p.term.write(`\r\n\x1b[31m${s}\x1b[0m\r\n`); if (!p) return; const now = Date.now();
+  // The connection to a server broke. The worker never noticed, and the last picture stays until it is back.
+  if (code === 4001) return setTimeout(() => { if (panes.get(id) === p && id === cur) rejoin(); }, 2000);
   if (code !== 4000) return rejoin(); // The office went away. The worker is still running.
   if (now - (p.joined ?? 0) < 3000) return red('This terminal keeps closing. Select the worker again to retry.');
   p.joined = now; if (id === cur) p.connect();
@@ -101,7 +103,7 @@ addEventListener('keydown', e => {
 function closeTrust() { if (!trust) return; trust.pane.dispose(); clearInterval(trust.timer); trust = null; if (room) setTyping(false); }
 function askTrust(body) {
   panes.get(cur)?.hide(); cur = null; closeTrust();
-  const pane = new Pane($('#terms'), `/trust?project=${encodeURIComponent(body.project)}`, { onShortcut: shortcut, onClosed: code => { if (code !== 4000) rejoin(); } });
+  const pane = new Pane($('#terms'), `/trust?project=${encodeURIComponent(body.project)}`, { onShortcut: shortcut, onClosed: code => { if (code !== 4000) setTimeout(rejoin, code === 4001 ? 2000 : 0); } });
   let busy = false;
   const timer = setInterval(async () => { if (busy) return; busy = true; try { const w = await post('/api/hire', body); if (trust?.timer === timer) closeTrust(); else clearInterval(timer); await arrived(w); } catch (e) { if (!e.untrusted && !e.offline) { clearInterval(timer); say(e.message); } } busy = false; }, 2000);
   trust = { pane, timer, body }; setTyping(true); settle(); pane.show(); draw();
@@ -158,16 +160,25 @@ function listen() {
   events.onmessage = e => {
     const m = JSON.parse(e.data); if (m.screen) return panes.get(m.screen.id)?.ws ? undefined : room?.setScreen(m.screen.id, m.screen);
     if (m.build !== window.build) reload();
-    problem = m.problem; notice(); drawUnfinished(m.unfinished ?? [], m.settling); if (!m.workers) return;
+    problem = m.problem; gone = m.server; notice(); drawUnfinished(m.unfinished ?? [], m.settling); if (!m.workers) return;
     const before = new Map(workers.map(w => [w.id, w])); workers = m.workers;
     for (const w of workers) { const old = before.get(w.id); w.changedAt = old?.status === w.status ? old.changedAt : Date.now(); if (!restored) recall(w); if (w.status === 'working') seen.delete(w.id); }
     if (cur && !(worker(cur)?.desk >= 0)) leave(before.get(cur));
-    if (cur) seen.set(cur, worker(cur).status);
-    if (!form.project.options.length) form.project.append(...m.projects.map(p => new Option(p.split('/').pop(), p)));
+    if (cur && worker(cur).status !== 'away') seen.set(cur, worker(cur).status);
+    listProjects(m.projects);
     room?.sync(workers); if (!restored) return restore();
     draw(); if (!cur && !trust && !before.size && seated().length) select(seated()[0].id);
   };
   events.onclose = () => { offline ??= Date.now(); setTimeout(listen, Date.now() - offline < 10_000 ? 200 : 1500); setTimeout(notice, 800); };
+}
+
+// Folders here first, then those on the server, which are written host:/path. They can change while the page is open.
+let listed = '';
+function listProjects(all) {
+  if (JSON.stringify(all) === listed || document.activeElement === form.project) return; listed = JSON.stringify(all);
+  const was = form.project.value, split = p => p.match(/^([^/:]+):(.*)$/) ?? [null, '', p], groups = Map.groupBy(all, p => split(p)[1]), options = ps => ps.map(p => new Option(split(p)[2].split('/').pop(), p));
+  form.project.replaceChildren(...(groups.size < 2 ? options(all) : [...groups].map(([host, ps]) => { const g = el('optgroup', { label: host || 'This computer' }); g.append(...options(ps)); return g; })));
+  if (all.includes(was)) form.project.value = was;
 }
 
 // ---- what a merge left undone
@@ -180,14 +191,14 @@ function drawUnfinished(all, settling) {
 }
 
 // ---- restarts. The office can be restarted, or its code changed, while you work in it.
-let offline = null, expired = false, problem = null;
+let offline = null, expired = false, problem = null, gone = null;
 function online() { offline = null; expired = false; notice(); }
 function rejoin() { if (events?.readyState !== 1) return; for (const p of [panes.get(cur), trust?.pane]) if (p && !p.ws && !p.el.hidden) p.connect({ keep: true }); }
 async function notice() {
   if (offline && !expired) expired = await fetch('build').then(r => r.status === 403, () => false);
   const n = $('#notice'), away = offline && Date.now() - offline > 700;
-  n.textContent = expired ? 'This page is no longer signed in. Open the link the office printed.' : away ? 'The office is restarting. Your workers keep going.' : problem ? `New code has an error, so the last version that worked is still running. ${problem.split('\n').find(l => /error/i.test(l)) ?? problem.split('\n')[0]}` : '';
-  n.title = problem ?? ''; n.hidden = !n.textContent;
+  n.textContent = expired ? 'This page is no longer signed in. Open the link the office printed.' : away ? 'The office is restarting. Your workers keep going.' : problem ? `New code has an error, so the last version that worked is still running. ${problem.split('\n').find(l => /error/i.test(l)) ?? problem.split('\n')[0]}` : gone && seated().some(w => hostOf(w) === gone.name) ? `${gone.name} is out of reach. Its workers keep going, and come back here by themselves.` : '';
+  n.title = problem ?? gone?.why ?? ''; n.hidden = !n.textContent;
 }
 
 function remember() {

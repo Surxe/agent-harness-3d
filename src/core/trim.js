@@ -4,7 +4,7 @@ import { list, release } from './workers.js';
 
 export async function trim({ lookup } = {}) {
   const gone = [];
-  for (const w of await list()) {
+  for (const w of await list({ fresh: false })) {
     if (w.status !== 'fired' || (await release(w.id, lookup))) continue;
     ledger.record('fired', w.id, { kept: null });
     gone.push(w.name);
