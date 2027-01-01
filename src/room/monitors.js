@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { heading } from '../shared/describe.js';
+import { heading, merges } from '../shared/describe.js';
 import { STATUS } from '../web/status.js';
 
 const FONT = '"DejaVu Sans Mono", "Liberation Mono", monospace', W = 1000, H = 600;
@@ -31,7 +31,7 @@ export function drawSign({ ctx, map }, worker) {
   ctx.clearRect(0, 0, 512, 160); map.needsUpdate = true; if (!s) return [];
   ctx.fillStyle = s.color; ctx.beginPath(); ctx.roundRect(2, 2, 508, 156, 22); ctx.fill();
   ctx.fillStyle = '#101014'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  const text = `${s.icon} ${heading(worker)}`, fits = t => ctx.measureText(t).width <= 480, under = [worker.title && worker.name, worker.parentName && `hired by ${worker.parentName}`].filter(Boolean).join(' · ');
+  const text = `${s.icon} ${heading(worker)}`, fits = t => ctx.measureText(t).width <= 480, mark = merges(worker), under = [worker.title && worker.name, mark ? `✓ ${mark.replace(' pull requests', '')}` : worker.parentName && `hired by ${worker.parentName}`].filter(Boolean).join(' · ');
   let px = 50, lines = [text]; font(px, true);
   while (!fits(text) && px > 38) font(--px, true);
   if (!fits(text)) { font(px = 36, true); lines = twoLines(text, fits); }

@@ -1,15 +1,18 @@
 // Serves the page and connects each browser terminal to `claude attach`. A terminal here is a shell as this
 // user, so everything needs the token, a local Host and a matching Origin.
+import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import pty from 'node-pty';
 import { WebSocketServer } from 'ws';
+import { dismiss, unfinished } from '../core/after.js';
 import { CLAUDE, cleanEnv } from '../core/claude.js';
 import { listProjects } from '../core/projects.js';
 import { recover, remember } from '../core/recover.js';
-import { canJoin, read } from '../core/ledger.js';
+import { canJoin, prs, read } from '../core/ledger.js';
 import { linkToken } from '../core/saved.js';
 import { sweep, sweeps } from '../core/sweep.js';
 import { purge } from '../core/trash.js';
@@ -18,8 +21,9 @@ import { fire, hire, list } from '../core/workers.js';
 import { DIST, buildId } from './dist.js';
 import { Screens } from './screens.js';
 
+const OFFICE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../bin/office.js');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css' };
-const POLL_MS = 1500, ALONE_MS = 15_000, TRIM_MS = 5 * 60_000, SWEEP_MS = 60 * 60_000, DRAIN_MS = 30_000, MONTH = 30 * 86_400;
+const POLL_MS = 1500, ALONE_MS = 15_000, TRIM_MS = 5 * 60_000, SWEEP_MS = 60 * 60_000, MERGE_MS = 60_000, DRAIN_MS = 30_000, MONTH = 30 * 86_400;
 
 // `standby` is awaited once everything is loaded and before the port is taken, so a new version can wait for the old.
 export async function serve({ port = 4173, log = console.log, standby } = {}) {
@@ -57,12 +61,13 @@ export async function serve({ port = 4173, log = console.log, standby } = {}) {
         await refresh(); return send(200, JSON.stringify(w));
       }
       if (url.pathname === '/api/fire') { const project = read().get(body.id)?.project, r = await fire(body.id); await refresh(); clean([project]); return send(200, JSON.stringify(r)); }
+      if (url.pathname === '/api/merged') { if (body.action === 'dismiss') dismiss(body.repo); else afterMerges('--repo', String(body.repo)); await refresh(); return send(200, '{}'); }
       send(404, '{}');
     } catch (e) { send(e.untrusted ? 409 : 500, JSON.stringify({ error: e.message, untrusted: !!e.untrusted })); }
   });
 
   const push = ws => ws.send(last);
-  function publish() { const now = JSON.stringify({ build: buildId(), problem, projects, workers }); if (now !== last) { last = now; watchers.forEach(push); } }
+  function publish() { const now = JSON.stringify({ build: buildId(), problem, projects, unfinished: unfinished(), settling: !!settling, workers }); if (now !== last) { last = now; watchers.forEach(push); } }
   // An answer that was asked for earlier can arrive later, and would bring a fired worker back for a moment.
   let asks = 0, shown = 0;
   async function refresh() { const ask = ++asks; try { const now = await list(); if (ask > shown) { shown = ask; workers = now; if (recovered) remember(workers); } } finally { publish(); } }
@@ -79,6 +84,18 @@ export async function serve({ port = 4173, log = console.log, standby } = {}) {
       if (gone.length) { log(`Trimmed: ${gone.join(', ')}`); await refresh(); }
     } catch (e) { log(`Trim failed: ${e.message}`); }
   }));
+
+  // What follows a merge can take minutes and deploys to other computers, so it is a process of its own that outlives this one.
+  let settling = null, merged = 0;
+  function afterMerges(...more) {
+    if (settling) return;
+    settling = spawn(process.execPath, [OFFICE, 'merged', ...(more.length ? more : ['--auto'])], { env: cleanEnv(), detached: true, stdio: 'ignore' }); settling.unref();
+    settling.once('error', e => { settling = null; log(`Could not look for merges: ${e.message}`); });
+    settling.once('exit', () => {
+      settling = null; const now = [...prs().values()].filter(p => p.mergedAt).length;
+      refresh().catch(() => {}); if (now > merged) { swept = 0; clean(); } merged = now; // Its tree can go now.
+    });
+  }
 
   const wss = new WebSocketServer({ noServer: true, maxPayload: 1 << 20 });
   server.on('upgrade', (req, socket, head) => {
@@ -111,11 +128,11 @@ export async function serve({ port = 4173, log = console.log, standby } = {}) {
   try { const back = await recover(log); if (back.length) log(`Brought back after a restart: ${back.join(', ')}`); } catch (e) { log(`Could not check for lost workers: ${e.message}`); }
   recovered = true; polled = 0; await look();
   await new Promise((ok, bad) => server.once('error', bad).listen(port, '127.0.0.1', ok));
-  const poll = setInterval(look, POLL_MS), trimmer = setInterval(() => clean(), TRIM_MS); clean();
+  const poll = setInterval(look, POLL_MS), trimmer = setInterval(() => clean(), TRIM_MS), merger = setInterval(() => afterMerges(), MERGE_MS); merged = [...prs().values()].filter(p => p.mergedAt).length; clean(); afterMerges();
   const link = `http://127.0.0.1:${server.address().port}/?token=${token}`; log(`Office open: ${link}`);
   // Lets go of the port and the pages at once, but finishes a hire or a firing that is under way.
   async function close() {
-    clearInterval(poll); clearInterval(trimmer); screens.stop();
+    clearInterval(poll); clearInterval(trimmer); clearInterval(merger); screens.stop();
     const done = new Promise(ok => server.close(ok)), idle = setInterval(() => server.closeIdleConnections(), 50), force = setTimeout(() => server.closeAllConnections(), DRAIN_MS);
     for (const c of wss.clients) { c.close(1012, 'Office restarting'); setTimeout(() => c.terminate(), 200); }
     await done; clearInterval(idle); clearTimeout(force); await cleaning;

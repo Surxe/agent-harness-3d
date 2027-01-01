@@ -3,7 +3,7 @@ import path from 'node:path';
 import { config } from './config.js';
 import * as ledger from './ledger.js';
 import { listProjects } from './projects.js';
-import { homeTree, removeTree, treesIn, whyKept } from './trees.js';
+import { homeTree, removeTree, treesIn, vacate, whyKept } from './trees.js';
 
 // Off until the config says otherwise. `office trim` works either way.
 export const sweeps = () => config().sweep === true;
@@ -23,6 +23,6 @@ export async function survey({ lookup, projects } = {}) {
 // Trees of fired workers are left to trim, which also ends their sessions for good.
 export async function sweep(options = {}) {
   const all = await survey(options);
-  for (const t of all) if (!t.why && !t.leaving) { t.why = await removeTree(t.dir, { lookup: options.lookup }); t.gone = !t.why; }
+  for (const t of all) if (!t.why && !t.leaving) { t.why = await (t.seated ? vacate : (at, o) => removeTree(at.dir, o))(t, { lookup: options.lookup }); t.gone = !t.why; }
   return all;
 }

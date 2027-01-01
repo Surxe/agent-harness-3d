@@ -58,7 +58,7 @@ export function createRoom(parent, { onPick, onArrive }) {
         if (w) { d.figure = person(w.name); d.figure.g.position.set(SEAT.x, 0, SEAT.z); d.figure.g.traverse(o => { o.userData.desk = d.n; }); d.g.add(d.figure.g); d.drop = fresh ? 0 : 1; }
         d.drawn = '';
       }
-      d.worker = w; const s = JSON.stringify([w?.id, w?.status, w?.title, w?.parentName]); if (s !== d.signed) { d.signed = s; d.says = drawSign(d.sign, w); } redraw(d);
+      d.worker = w; const s = JSON.stringify([w?.id, w?.status, w?.title, w?.parentName, w?.prs]); if (s !== d.signed) { d.signed = s; d.says = drawSign(d.sign, w); } redraw(d);
     }
     fresh = false;
     for (const id of screens.keys()) if (!workers.some(w => w.id === id)) screens.delete(id);

@@ -5,6 +5,11 @@ const pullRequests = (cwd, branch) => new Promise((resolve, reject) =>
   execFile(process.env.OFFICE_GH ?? 'gh', ['pr', 'list', '--head', branch, '--state', 'all', '--json', 'number,state,headRefOid'], { cwd, timeout: 20_000 }, (err, out, stderr) =>
     (err ? reject(new Error(`GitHub could not be asked: ${stderr.trim().split('\n')[0] || err.message}`)) : resolve(JSON.parse(out)))));
 
+// One pull request by its address, whatever repo it is in.
+export const pullRequest = url => new Promise((resolve, reject) =>
+  execFile(process.env.OFFICE_GH ?? 'gh', ['pr', 'view', url, '--json', 'state,baseRefName,body'], { timeout: 20_000 }, (err, out, stderr) =>
+    (err ? reject(new Error(`GitHub could not be asked: ${stderr.trim().split('\n')[0] || err.message}`)) : resolve(JSON.parse(out)))));
+
 // Why this commit does not count as merged, or null if it is exactly what was merged. A squash merge leaves no other trace.
 export async function notMerged({ dir, branch, head }, lookup = pullRequests) {
   if (!branch) return 'not on a branch';

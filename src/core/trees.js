@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as claude from './claude.js';
+import * as ledger from './ledger.js';
 import { notMerged } from './merged.js';
 import { git, resolveProject } from './projects.js';
 import { discard } from './trash.js';
@@ -43,10 +44,19 @@ export async function treeAt(dir) {
 // Claude locks a tree for as long as a session's process runs.
 const lockPid = t => Number(t.lock?.match(/^claude session .*\(pid (\d+)/)?.[1]) || null;
 // Shells and dev servers sit in a tree without Claude knowing. Only this user's processes can be seen.
-function processIn(dir) {
-  let pids = []; try { pids = fs.readdirSync('/proc').filter(n => /^\d+$/.test(n)); } catch { /* Not Linux. */ }
-  for (const p of pids) try { if (within(fs.readlinkSync(`/proc/${p}/cwd`), dir)) return `${fs.readFileSync(`/proc/${p}/comm`, 'utf8').trim().replace(/^\d+\.\d+\.\d+$/, 'claude')} (process ${p})`; } catch { /* Ended, or someone else's. */ }
+const pids = () => { try { return fs.readdirSync('/proc').filter(n => /^\d+$/.test(n)); } catch { return []; /* Not Linux. */ } };
+const parentOf = p => { try { return fs.readFileSync(`/proc/${p}/stat`, 'utf8').match(/^.*\) \S (\d+)/s)[1]; } catch { return null; } };
+const isUnder = (p, top) => { for (let i = 0; p && p !== '0' && i < 64; i++, p = parentOf(p)) if (p === String(top)) return true; return false; };
+function processIn(dir, except) {
+  for (const p of pids()) try { if (!(except && isUnder(p, except)) && within(fs.readlinkSync(`/proc/${p}/cwd`), dir)) return `${fs.readFileSync(`/proc/${p}/comm`, 'utf8').trim().replace(/^\d+\.\d+\.\d+$/, 'claude')} (process ${p})`; } catch { /* Ended, or someone else's. */ }
   return null;
+}
+// Someone has this session open, here or in any other terminal.
+const isOpen = id => pids().some(p => { try { const a = fs.readFileSync(`/proc/${p}/cmdline`, 'utf8').split('\0'), i = a.indexOf('attach'); return i > 0 && a[i + 1] === id; } catch { return false; } });
+// A worker that has finished, and can be moved out of a tree without cutting anything off. Returns why not, or null.
+function busy(s) {
+  const { name } = ledger.read().get(s.id);
+  return s.state !== 'done' || s.status !== 'idle' ? `${name} is not finished` : claude.tasksOf(s.id) ? `${name} left something running` : isOpen(s.id) ? `${name} is open in a terminal` : null;
 }
 // A submodule's own commits, branches and stash are in git's data for the tree, which goes with it.
 async function submoduleWork(dir) {
@@ -62,18 +72,30 @@ async function submoduleWork(dir) {
 // Why a tree has to stay, or null if nothing would be lost. Ignored files do not count: they survive in the trash.
 // `leaving` is the worker being fired: its work only has to be pushed, and what it left running does not matter.
 export async function whyKept(t, { lookup, leaving = null } = {}) {
+  t.seated = null;
   try {
     if ((await treesIn(t.repo)).some(o => o.dir !== t.dir && within(o.dir, t.dir))) return 'another tree is inside it';
     if (within(HERE, t.dir)) return 'this office runs from it';
-    const pid = lockPid(t);
-    if (t.lock !== null && !(pid && !claude.alive(pid))) return pid ? 'a session is running in it' : `locked${t.lock && `: ${t.lock}`}`;
-    if ((await claude.list()).some(s => s.id !== leaving && s.pid && within(s.cwd, t.dir))) return 'another session is using it';
-    const other = !leaving && processIn(t.dir); if (other) return `${other} is running in it`;
+    const pid = lockPid(t), inside = (await claude.list()).filter(s => s.id !== leaving && s.pid && within(s.cwd, t.dir)), staff = ledger.read();
+    // One of the office's own workers sitting in it is no obstacle once it is done: `vacate` moves it out.
+    const sitter = !leaving && inside.length === 1 && staff.has(inside[0].id) && !staff.get(inside[0].id).firedAt && (!pid || !claude.alive(pid) || pid === inside[0].pid) ? inside[0] : null;
+    if (t.lock !== null && !(pid && (sitter || !claude.alive(pid)))) return pid ? 'a session is running in it' : `locked${t.lock && `: ${t.lock}`}`;
+    if (inside.length && !sitter) return 'another session is using it';
+    const taken = sitter && busy(sitter); if (taken) return taken;
+    const other = !leaving && processIn(t.dir, sitter?.pid); if (other) return `${other} is running in it`;
     if (await git(t.dir, 'status', '--porcelain', '--untracked-files=normal', '--ignore-submodules=none')) return 'uncommitted changes';
     if (await submoduleWork(t.dir)) return 'a submodule has commits that are not pushed';
     if (leaving && !(await git(t.dir, 'rev-list', '-1', 'HEAD', '--not', '--remotes'))) return null;
-    const why = await notMerged(t, lookup); return why && leaving ? `commits that are not pushed, and ${why}` : why;
+    const why = await notMerged(t, lookup); if (!why && sitter) t.seated = sitter.id; return why && leaving ? `commits that are not pushed, and ${why}` : why;
   } catch (e) { return e.message; }
+}
+
+// Removes a tree with a finished worker in it. The worker keeps its desk and its conversation: stopped and started again, it
+// sits in the main checkout, where Claude makes it a new tree before it changes anything.
+export async function vacate(t, options) {
+  const id = t.seated; ledger.record('moving', id);
+  try { await claude.stop(id); return await removeTree(t.dir, options); } catch (e) { return e.message; }
+  finally { await claude.wake(id).catch(() => {}); ledger.record('moved', id); }
 }
 
 // Checks again and moves the tree to the trash. Returns why it stayed, or null once it is gone.

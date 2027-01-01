@@ -1,6 +1,7 @@
 // Hiring, listing and firing. The CLI and the web server both go through here.
 import fs from 'node:fs';
 import path from 'node:path';
+import { noticePrs } from './after.js';
 import * as claude from './claude.js';
 import * as ledger from './ledger.js';
 import { defaultProject, git, resolveProject } from './projects.js';
@@ -55,7 +56,7 @@ export async function fire(id, lookup) {
   const w = ledger.read().get(id); if (!w) throw new Error(`No worker with id ${id}`);
   // Claude forgets the title along with the session, and where the worker sat as soon as it stops.
   const { title } = claude.activity(id), now = claude.treeOf(id, (await claude.list()).find(s => s.id === id)), trees = [...new Set([w.tree && homeTree(w), now].filter(Boolean))];
-  ledger.record('leaving', id); await claude.stop(id);
+  noticePrs(w); ledger.record('leaving', id); await claude.stop(id);
   const kept = await release(id, lookup, trees);
   ledger.record('fired', id, { kept, trees, ...(title && { title }) });
   return { id, kept };

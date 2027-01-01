@@ -30,7 +30,7 @@ else if (cmd === '--bg') {
   if (/slowly/.test(prompt)) await new Promise(r => setTimeout(r, 700));
   if (state.live) save(steer({ id: nid, sessionId: `${nid}-0000-4000-8000-000000000000`, name, nameSource: named ? 'user' : undefined, prompt, cwd: process.cwd(), kind: 'background', startedAt: Date.now(), pid: 999999999, log: [`Started on: ${prompt}`] }, prompt));
   console.log(`backgrounded · ${nid}`);
-} else if (cmd === 'stop') { const a = load(id); if (a) save({ ...a, state: 'stopped', status: undefined, pid: undefined }); if (state.slowStop) await new Promise(r => setTimeout(r, 1500)); }
+} else if (cmd === 'stop') { const a = load(id); if (a && state.kill) try { process.kill(a.pid); } catch { /* It had no real process. */ } if (a) save({ ...a, state: 'stopped', status: undefined, pid: undefined }); if (state.slowStop) await new Promise(r => setTimeout(r, 1500)); }
 else if (cmd === 'rm') {
   if (state.refuse && !more.includes('--discard-unpushed')) fail(state.refuse);
   const a = load(id); if (a && /unsaved/.test(a.prompt)) fail(`kept ${id}: its worktree has uncommitted changes`);

@@ -51,6 +51,11 @@ export function activity(id) {
 // The tree a session works in now. Once it has stopped, `claude agents` only knows the folder it was started from.
 export function treeOf(id, session) { let s = null; try { s = stateOf(id); } catch { /* Use what `claude agents` says. */ } return (typeof s?.worktreePath === 'string' ? s.worktreePath : session?.cwd) ?? null; }
 
+// The pull requests a session opened itself. Claude does not list ones it only looked at.
+export function pullRequestsOf(id) { try { return (stateOf(id).children ?? []).filter(c => c.kind === 'pr' && /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+$/.test(c.href)).map(c => c.href); } catch { return []; } }
+// Commands it left running, such as a dev server.
+export function tasksOf(id) { try { return stateOf(id).inFlight?.tasks ?? 0; } catch { return 0; } }
+
 export const list = async () => JSON.parse(await run(['agents', '--json', '--all']));
 // `claude stop` returns before the process is gone, and a live process still locks its tree.
 export async function stop(id) {

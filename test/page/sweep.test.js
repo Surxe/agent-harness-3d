@@ -14,7 +14,7 @@ Object.assign(process.env, { FAKE: dir, OFFICE_CLAUDE: path.join(HERE, '../fake-
 const git = (at, ...a) => execFileSync('git', ['-C', at, '-c', 'user.name=t', '-c', 'user.email=t@localhost', ...a], { encoding: 'utf8' }).trim();
 fs.mkdirSync(repo, { recursive: true }); fs.mkdirSync(path.join(dir, 'agents')); fs.writeFileSync(path.join(dir, 'state.json'), '{"live":true}'); git(repo, 'init', '-q', '-b', 'main'); git(repo, 'commit', '-q', '--allow-empty', '-m', 'start');
 const merged = name => { const t = path.join(repo, '.claude/worktrees', name); git(repo, 'worktree', 'add', '-q', '-b', name, t); git(t, 'commit', '-q', '--allow-empty', '-m', name); prs[name] = [{ number: 1, state: 'MERGED', headRefOid: git(t, 'rev-parse', 'HEAD') }]; fs.writeFileSync(path.join(dir, 'prs.json'), JSON.stringify(prs)); return t; };
-const setting = sweep => { fs.mkdirSync(path.join(dir, 'config/agent-office'), { recursive: true }); fs.writeFileSync(path.join(dir, 'config/agent-office/config.json'), JSON.stringify({ sweep })); };
+const setting = (sweep, more = {}) => { fs.mkdirSync(path.join(dir, 'config/agent-office'), { recursive: true }); fs.writeFileSync(path.join(dir, 'config/agent-office/config.json'), JSON.stringify({ sweep, ...more })); };
 const { serve } = await import('../../src/server/index.js'), core = await import('../../src/core/workers.js');
 let office; const logs = [], open = async () => { office = await serve({ port: 0, log: l => logs.push(l) }); }; after(async () => { await office?.close(); fs.rmSync(dir, { recursive: true, force: true }); });
 
@@ -24,4 +24,10 @@ test('firing a worker sweeps its repo again, without waiting an hour', async () 
   const w = await core.hire({ project: repo, prompt: 'finish' }), t = merged('second'), { origin, searchParams } = new URL(office.link);
   const r = await fetch(`${origin}/api/fire`, { method: 'POST', body: JSON.stringify({ id: w.id }), headers: { origin, cookie: `office_${new URL(origin).port}=${searchParams.get('token')}` } }); assert.deepEqual(await r.json(), { id: w.id, kept: null });
   await until(() => !fs.existsSync(t), 'the second tree to go');
+});
+test('the office finds a merge by itself, and its tree goes without waiting an hour', async () => {
+  await office.close(); const w = await core.hire({ project: repo, prompt: 'finish' }), url = 'https://github.com/me/gone/pull/5', todo = path.join(dir, 'todo'); fs.writeFileSync(todo, `#!/bin/sh\necho "$@" > ${dir}/closed\n`, { mode: 0o755 }); setting(true, { merged: true, todo });
+  fs.writeFileSync(path.join(dir, 'claude/jobs', w.id, 'state.json'), JSON.stringify({ children: [{ kind: 'pr', href: url }] })); fs.writeFileSync(path.join(dir, 'views.json'), JSON.stringify({ [url]: { state: 'MERGED', baseRefName: 'main', body: 'Closes-todo: t-0042' } }));
+  const t = path.join(repo, '.claude/worktrees/third'); merged('third'); fs.writeFileSync(path.join(t, 'note.txt'), 'x'); await open(); await until(() => fs.existsSync(path.join(dir, 'closed')), 'the todo to be closed'); assert.equal(fs.readFileSync(path.join(dir, 'closed'), 'utf8').trim(), 'done t-0042');
+  await until(async () => (await core.list()).find(x => x.id === w.id).prs[0]?.settledAt, 'the merge to be settled'); assert.equal((await core.list()).find(x => x.id === w.id).status, 'done'); assert.ok(fs.existsSync(t));
 });
