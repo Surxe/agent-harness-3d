@@ -3,6 +3,7 @@
 //   state.json   fixed answers for the quick tests: agents, nextId, refuse, untrusted
 //   agents/      live workers, when state.json says { "live": true }. Prompts steer them: a prompt with "ask" waits
 //                for permission, "finish" is done at once, anything else keeps working. "unsaved" makes rm refuse, "slowly" makes hiring take a moment.
+//   deaf         in state.json: how many times Escape must be pressed before it interrupts
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -11,7 +12,7 @@ const state = JSON.parse(fs.readFileSync(path.join(dir, 'state.json'))), agents 
 fs.appendFileSync(path.join(dir, 'calls'), JSON.stringify({ args, cwd: process.cwd(), session: process.env.CLAUDE_CODE_SESSION_ID ?? null, path: process.env.PATH }) + '\n');
 const file = i => path.join(agents, `${i}.json`), load = i => { try { return JSON.parse(fs.readFileSync(file(i))); } catch { return null; } };
 // Claude keeps its own line about each session in a second file. It titles a session after its first task, unless --name did.
-const save = a => { const job = path.join(dir, 'claude/jobs', a.id); fs.mkdirSync(job, { recursive: true }); fs.writeFileSync(path.join(job, 'state.json'), JSON.stringify({ state: a.state, detail: a.detail, needs: a.needs, name: a.nameSource && a.name, nameSource: a.nameSource })); fs.writeFileSync(`${file(a.id)}.${process.pid}`, JSON.stringify(a)); fs.renameSync(`${file(a.id)}.${process.pid}`, file(a.id)); };
+const save = a => { const job = path.join(dir, 'claude/jobs', a.id); fs.mkdirSync(job, { recursive: true }); fs.writeFileSync(path.join(job, 'state.json'), JSON.stringify({ state: a.state, detail: a.detail, needs: a.needs, tempo: a.status === 'busy' ? 'active' : 'idle', name: a.nameSource && a.name, nameSource: a.nameSource })); fs.writeFileSync(`${file(a.id)}.${process.pid}`, JSON.stringify(a)); fs.renameSync(`${file(a.id)}.${process.pid}`, file(a.id)); };
 const steer = (a, text) => Object.assign(a, text && !a.nameSource && { name: `About ${text}`, nameSource: 'auto' }, { waitingFor: undefined, detail: text ? `Doing: ${text}` : '(idle — send a prompt to start)', needs: undefined }, !text ? { state: 'blocked', status: 'idle', needs: 'send a prompt to start' } : /ask/.test(text) ? { state: 'blocked', status: 'waiting', waitingFor: 'permission prompt', needs: `approve ${text}` } : /finish/.test(text) ? { state: 'done', status: 'idle' } : { state: 'working', status: 'busy' });
 const fail = text => { console.error(text); process.exit(1); };
 
@@ -51,7 +52,7 @@ else if (cmd === 'attach') {
     else if (k === '\r') { if (a.waitingFor) steer(a, 'finish').log.push('Approved'); else if (input === '/exit') list = true; else if (input) { a.log.push(`You said: ${input}`); steer(a, input); } input = ''; save(a); }
     else if (k === '\x1b[Z') mode = (mode + 1) % 3;
     else if (k === '\x1b[D') { if (!input) list = true; }
-    else if (k === '\x1b') { steer(a, 'finish').log.push('Interrupted'); save(a); }
+    else if (k === '\x1b') { a.escapes = (a.escapes ?? 0) + 1; if (['busy', 'waiting'].includes(a.status) && !(a.escapes < JSON.parse(fs.readFileSync(path.join(dir, 'state.json'))).deaf)) { Object.assign(a, { state: 'working', status: 'idle', waitingFor: undefined, needs: undefined }); a.log.push('Interrupted'); } save(a); } // Like the real one, which goes on calling it working.
     else if (k === '\x7f') input = input.slice(0, -1);
     else if (k === '\x15') input = '';
     else if (!k.startsWith('\x1b') || k.startsWith('\x1b[200~')) input += k.replace(/\x1b\[20[01]~/g, '');

@@ -6,11 +6,12 @@ import * as ledger from './ledger.js';
 import { git } from './projects.js';
 import { survey, sweep } from './sweep.js';
 import { purge, usage } from './trash.js';
-import { clear, end, place } from './workers.js';
+import { clear, end, lossesOf, place } from './workers.js';
 
 export async function handle({ act, ...r }, ask) {
   const lookup = async (dir, branch) => ask({ origin: await git(dir, 'config', '--get', 'remote.origin.url').catch(() => 'The repo'), branch });
   if (act === 'hire') return place(r);
+  if (act === 'losses') return lossesOf(r, lookup);
   if (act === 'sweep') {
     for (const w of r.staff) ledger.record('hired', w.id, { ...w, host: 'local' });
     const trees = await (r.dry ? survey : sweep)({ lookup, projects: r.projects, note: (note, id) => ask({ note, id }) }); if (!r.dry) await purge();

@@ -22,6 +22,9 @@ export class Screens {
   constructor({ workers, onScreen }) { this.workers = workers; this.onScreen = onScreen; this.#next(false); this.#next(true); }
   // The page copies the monitor from its own terminal while one is open.
   attached(id, term) { this.#open.set(term, id); }
+  // A terminal the page has open for this worker, and the size its screen was last drawn at.
+  joined(id) { return [...this.#open].find(([, x]) => x === id)?.[0] ?? null; }
+  sizeOf(id) { return this.#sizes.get(id) ?? { cols: 200, rows: 50 }; }
   detached(id, term) { this.#sizes.set(id, { cols: term.cols, rows: term.rows }); this.#open.delete(term); this.#read.delete(id); save('sizes.json', Object.fromEntries(this.#sizes)); }
   stop() { for (const t of Object.values(this.#timers)) clearTimeout(t); this.stopped = true; }
   // Those on a server take turns of their own, so a slow connection does not hold up the ones here.

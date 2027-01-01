@@ -3,13 +3,14 @@ import { neighbour } from '../room/desks.js';
 import { createRoom } from '../room/scene.js';
 import { heading } from '../shared/describe.js';
 import { snapshot } from '../shared/snapshot.js';
+import { GUNS, askLosses, drawGuns } from './guns.js';
 import { at as hostOf, drawList, el } from './list.js';
 import * as saved from './saved.js';
 import { Pane } from './terminal.js';
 import { pickTodos } from './todos.js';
 
 const $ = s => document.querySelector(s), form = $('#hire'), hireButton = form.querySelector('button'), todosButton = $('#from-todos'), help = $('#help'), KEEP = 8; // Open terminals kept warm, so going back to one is instant.
-let workers = [], cur = null, typing = false, trust = null, motion = 'smooth';
+let workers = [], cur = null, typing = false, trust = null, gun = 'pistol', motion = 'smooth';
 const panes = new Map(), seen = new Map(), past = saved.load(); let restored = false, posting = 0;
 
 let room = null;
@@ -33,7 +34,7 @@ const unread = w => ['needs', 'done', 'failed'].includes(w.status) && w.id !== c
 function draw() {
   drawList($('#workers'), workers, { cur, unread, onPick: id => select(id) });
   const w = worker(cur); $('#bar b').textContent = w ? heading(w) : (trust ? 'Trust this project' : ''); $('#bar small').textContent = w ? (w.title ? `${w.name} · ` : '') + (hostOf(w) ? `${hostOf(w)} · ` : '') + w.project.split('/').pop() + (w.tree ? '' : ' · no tree of its own') : trust ? 'Answer Claude below. The worker starts once you accept.' : '';
-  $('#fire').hidden = $('#toggle').hidden = !w; $('#toggle').textContent = typing ? 'Close terminal' : 'Open terminal'; $('#empty').hidden = seated().length > 0 || !!trust;
+  $('#fire').hidden = $('#guns').hidden = $('#toggle').hidden = !w; drawGuns($('#guns'), gun, hold); $('#fire').textContent = GUNS.find(g => g.id === gun).act; $('#toggle').textContent = typing ? 'Close terminal' : 'Open terminal'; $('#empty').hidden = seated().length > 0 || !!trust;
   const waiting = workers.filter(unread).length; document.title = `${waiting ? `(${waiting}) ` : ''}Agent office`; remember();
 }
 
@@ -84,7 +85,7 @@ function setMotion(m) { motion = MOTIONS.includes(m) ? m : 'smooth'; $('#motion'
 $('#motion').addEventListener('change', e => { localStorage.motion = e.target.value; setMotion(e.target.value); e.target.blur(); });
 setMotion(localStorage.motion ?? (matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'));
 const KEYS = {
-  Tab: e => step(e.shiftKey ? -1 : 1), n: nextWaiting, o: () => room.look(!room.overview), f: () => fire(), h: () => hireButton.focus(), t: () => fromTodos(), '?': () => { help.open = !help.open; },
+  Tab: e => step(e.shiftKey ? -1 : 1), n: nextWaiting, o: () => room.look(!room.overview), f: () => shoot(), 1: () => hold('dart'), 2: () => hold('pistol'), 3: () => hold('shotgun'), h: () => hireButton.focus(), t: () => fromTodos(), '?': () => { help.open = !help.open; },
   m: () => { localStorage.motion = MOTIONS[(MOTIONS.indexOf(motion) + 1) % 3]; setMotion(localStorage.motion); },
   Enter: () => { if (cur) select(cur, { open: true }); },
 };
@@ -132,24 +133,32 @@ function ask(question) {
   const d = $('#ask'); d.querySelector('p').textContent = question; d.showModal();
   return new Promise(done => { d.oncancel = () => done(false); d.querySelector('form').onsubmit = e => done(e.submitter?.value === 'yes'); });
 }
-const firing = new Set();
-async function fire() {
-  const w = worker(cur); if (!w || firing.has(w.id)) return;
-  if (w.status === 'working' || w.status === 'needs') {
-    if (!(await ask(`${w.name} is in the middle of something. Fire anyway?`))) { if (typing) panes.get(cur)?.term.focus(); return; }
-  }
+const firing = new Set(), stopping = new Set(), refocus = () => { if (typing) (panes.get(cur) ?? trust?.pane)?.term.focus(); };
+function hold(id) { gun = id; if (room) room.gun = id; draw(); refocus(); }
+const shoot = () => (gun === 'dart' ? interrupt() : fire(gun === 'shotgun'));
+async function interrupt() {
+  const w = worker(cur); if (!w || firing.has(w.id) || stopping.has(w.id)) return; stopping.add(w.id); say(''); room?.shoot(w.id, 'dart'); refocus();
+  try { await post('/api/interrupt', { id: w.id }); } catch (e) { if (sits(worker(w.id)) && !firing.has(w.id)) say(`${w.name} was not interrupted: ${e.message}`); }
+  stopping.delete(w.id);
+}
+async function fire(all) {
+  const w = worker(cur), busy = w && ['working', 'needs'].includes(w.status); if (!w || firing.has(w.id)) return; let discard = [];
+  if (all) { discard = await askLosses($('#losses'), w, busy); if (!discard) return refocus(); }
+  else if (busy && !(await ask(`${w.name} is in the middle of something. Fire anyway?`))) return refocus();
+  // The question stays open for as long as it takes, and the worker can leave meanwhile.
+  if (!sits(worker(w.id)) || firing.has(w.id)) return;
   // They put their hands up now, and only drop once the session has really ended.
-  firing.add(w.id); closeTerminal(); room?.shoot(w.id); say('');
+  firing.add(w.id); closeTerminal(); room?.shoot(w.id, all ? 'shotgun' : 'pistol'); say('');
   try {
-    const r = await post('/api/fire', { id: w.id }); panes.get(w.id)?.dispose(); panes.delete(w.id);
-    if (r.kept) say(`${w.name}'s tree was kept because it holds unsaved work.`);
+    const r = await post('/api/fire', { id: w.id, discard }); panes.get(w.id)?.dispose(); panes.delete(w.id);
+    if (r.kept) say(all ? `${w.name} is fired, but not everything went. ${r.kept}` : `${w.name}'s tree was kept because it holds unsaved work.`);
     if (cur === w.id) leave(w);
   } catch (e) { room?.spare(w.id); say(`${w.name} was not fired: ${e.message}`); }
   firing.delete(w.id); draw();
 }
-$('#fire').addEventListener('click', e => { e.target.blur(); fire(); });
+$('#fire').addEventListener('click', e => { e.target.blur(); shoot(); });
 // Give the keys back at once: to the terminal if one is open, else to the room.
-help.querySelector('summary').addEventListener('click', e => { e.currentTarget.blur(); if (typing) (panes.get(cur) ?? trust?.pane)?.term.focus(); });
+help.querySelector('summary').addEventListener('click', e => { e.currentTarget.blur(); refocus(); });
 $('#toggle').addEventListener('click', e => { e.target.blur(); typing ? closeTerminal() : select(cur, { open: true }); });
 
 // ---- news from the server
