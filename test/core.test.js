@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -79,6 +79,14 @@ test('work left in that tree is kept until it is safe', async () => {
 });
 test('a tree another session is using is kept', async () => {
   const home = await movedAway(); set({ agents: [{ id: 'cccccccc', pid: 1, cwd: home }] }); assert.match((await fire('aaaaaaaa')).kept, /another session/); assert.ok(fs.existsSync(home));
+});
+
+test('a tree locked by a process that is just ending goes once it has ended', async () => {
+  const home = await movedAway(), ending = spawn('sleep', ['0.5']); git('worktree', 'lock', home, '--reason', `claude session boris (pid ${ending.pid} start 1)`);
+  assert.equal((await fire('aaaaaaaa')).kept, null); assert.ok(!fs.existsSync(home));
+});
+test('a tree someone else locked is kept', async () => {
+  const home = await movedAway(); git('worktree', 'lock', home, '--reason', 'mine'); assert.match((await fire('aaaaaaaa')).kept, /locked/); assert.ok(fs.existsSync(home));
 });
 
 async function finished(refuse) {

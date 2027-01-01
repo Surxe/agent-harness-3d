@@ -50,7 +50,7 @@ try {
   if (homes.length && here) {
     const stacked = await core.hire({ base: here, model: 'haiku', permissionMode: 'auto', prompt: '/office:hire Use the haiku model, in this project. Its whole task: reply with only the word ready.' }); hired.push(stacked.id);
     ok('a worker can start from an unmerged branch', git(homeTree(stacked), 'rev-parse', 'HEAD') === git(process.cwd(), 'rev-parse', `origin/${here}`));
-    const child = await until(async () => (await core.list()).find(w => w.parentName === stacked.name), 45_000); ok('a worker can hire another with /office:hire', child?.model === 'haiku' && child?.tree, child?.name);
+    const child = await until(async () => (await core.list()).find(w => w.parentName === stacked.name), 45_000); ok('a worker can hire another with /office:hire', /haiku/.test(child?.model) && child?.tree, `${child?.name}, ${child?.model}`);
     if (child) { hired.push(child.id); await core.fire(child.id); } await core.fire(stacked.id);
   }
 

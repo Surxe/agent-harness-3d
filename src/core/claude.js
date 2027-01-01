@@ -51,7 +51,7 @@ export async function stop(id) {
   await run(['stop', id]);
   for (let i = 0; pid && i < 100 && alive(pid); i++) await new Promise(r => setTimeout(r, 100));
 }
-const alive = pid => { try { process.kill(pid, 0); return true; } catch { return false; } };
+export const alive = pid => { try { process.kill(pid, 0); return true; } catch { return false; } };
 export const logs = id => run(['logs', id]);
 // Starts a dead session's process again. It waits for input; an unfinished task is not picked up.
 export const wake = id => run(['respawn', id], { env: workerEnv() });

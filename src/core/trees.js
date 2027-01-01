@@ -21,6 +21,15 @@ export async function dropTree(project, name) {
   await git(project, 'worktree', 'remove', path.join(project, '.claude/worktrees', name)).then(() => git(project, 'branch', '-D', `worktree-${name}`)).catch(() => {});
 }
 
+// Claude locks a tree for as long as a session's process runs, and a worker fired right after it was hired can take a
+// moment to end. Waits for that, and clears a lock whose process is gone. Any other lock is left alone.
+async function unlocked(project, dir) {
+  const entry = (await git(project, 'worktree', 'list', '--porcelain')).split('\n\n').find(e => e.split('\n')[0] === `worktree ${dir}`);
+  const pid = Number(entry?.match(/^locked claude session .*\(pid (\d+)/m)?.[1]); if (!pid) return;
+  for (let i = 0; i < 100 && claude.alive(pid); i++) await new Promise(r => setTimeout(r, 100));
+  if (!claude.alive(pid)) await git(project, 'worktree', 'unlock', dir).catch(() => {}); // Claude may just have done it.
+}
+
 // Returns why the tree was kept, or null once it is gone. Never discards work.
 export async function removeHome(w, lookup) {
   const dir = homeTree(w);
@@ -31,7 +40,7 @@ export async function removeHome(w, lookup) {
     if (await git(dir, 'status', '--porcelain')) return `Tree kept: uncommitted changes in ${dir}`;
     if ((await git(dir, 'rev-list', '-1', 'HEAD', '--not', '--remotes')) && !(await mergedCommit(dir, lookup))) return `Tree kept: commits in ${dir} are not pushed`;
     const branch = await git(dir, 'rev-parse', '--abbrev-ref', 'HEAD');
-    await git(w.project, 'worktree', 'remove', dir);
+    await unlocked(w.project, dir); await git(w.project, 'worktree', 'remove', dir);
     // Only the branch made for this tree. Its commits are pushed or merged, checked above.
     if (branch === `worktree-${w.name}`) await git(w.project, 'branch', '-D', branch);
     return null;
