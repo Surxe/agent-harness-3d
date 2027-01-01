@@ -15,6 +15,7 @@ nav { flex: 1; min-height: 0; overflow: auto } h2 { margin: 12px 4px 4px; font-s
 nav button { width: 100%; display: flex; gap: 10px; align-items: center; text-align: left; background: none; border-color: transparent }
 nav button[aria-current] { background: #32343f } nav button > span { flex: 1; min-width: 0 }
 .who { display: flex; gap: 8px; align-items: baseline } .who b { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis } .who em { font-style: normal; font-size: 12px; color: #bab6ae }
+nav em.at { border: 1px solid #4a5a78; border-radius: 4px; padding: 0 4px; font-size: 11px; color: #a9c4ee }
 nav small { display: block; color: #bab6ae; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
 nav i { flex: none; width: 21px; height: 21px; display: grid; place-items: center; border: 2px solid var(--c); border-radius: 50%; color: var(--c); font: 800 12px/1 sans-serif }
 nav .unread i { background: var(--c); color: #111 }

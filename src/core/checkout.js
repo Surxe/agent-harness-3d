@@ -1,12 +1,12 @@
 // The main checkout of a repo on GitHub: finding it, and bringing it up to date after a merge without touching anyone's work.
 import { execFile } from 'node:child_process';
+import { slug } from './merged.js';
 import { listProjects } from './projects.js';
 
 // A fetch of a large repo takes longer than the questions projects.js asks.
 const git = (cwd, ...args) => new Promise((ok, bad) => execFile('git', ['-C', cwd, ...args], { timeout: 5 * 60_000, maxBuffer: 16 << 20, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } },
   (e, out, err) => (e ? bad(new Error(err.trim().split('\n').at(-1) || e.message)) : ok(out.trimEnd()))));
 
-const slug = url => url.match(/github\.com[:/]([^/]+\/[^/]+?)(?:\.git)?\/?$/i)?.[1].toLowerCase();
 export async function findCheckout(repo) {
   for (const dir of await listProjects()) if (slug(await git(dir, 'config', '--get', 'remote.origin.url').catch(() => '')) === repo.toLowerCase()) return dir;
   return null;

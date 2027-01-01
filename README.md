@@ -54,6 +54,7 @@ Workers are hired into this repo unless `~/.config/agent-office/config.json` say
     { "project": "/path/to/start/in", "projectsDir": "/path/to/your/repos" }
 
 `project` is the default in the form and for `office spawn`. Repos in `projectsDir` are listed after it.
+For a second computer, see [Workers on a server](#workers-on-a-server).
 `OFFICE_PROJECT` and `OFFICE_PROJECTS_DIR` override both. `"trash": "/some/folder"` moves the trash; it must be on the same disk as
 the repos.
 
@@ -114,6 +115,22 @@ Without a `todo` or `syncBox` command that step is skipped. Steps 2 and 3 are on
 including every `STOP:` line of the sync, stays at the top of the page until it works or you dismiss it. It is tried again
 every hour, or when you press Try again. `office merged` does all this now, with or without `"merged": true`.
 
+## Workers on a server
+
+Workers can also run on another computer that `ssh` reaches without a password. Add it to the [settings](#machine-settings):
+
+    { "server": { "host": "home-server", "project": "/srv/dev", "projectsDir": "/srv/dev/repos" } }
+
+`host` is a name from your ssh config. `project` is where workers start there by default, and repos in `projectsDir` are listed after
+it, under the server's name. In a shell: `office spawn --project home-server:/srv/dev/repos/game "<prompt>"`.
+
+- The server needs Claude Code, Node 20 and git. The office is not installed there: to hire or fire, it sends its own code along, runs
+  it once and removes it. GitHub is only asked from here.
+- The session belongs to Claude's service on the server, so it goes on when the page, the office or the connection stops.
+- When the server is out of reach, its workers say so and workers here do not notice. An open terminal joins again by itself.
+- Only workers hired from the office are shown, not other sessions there.
+- Firing works as it does here, with a trash folder on the server. Workers there cannot hire others.
+
 ## Todos
 
 Set `"todo": "/path/to/todo"` in the [settings](#machine-settings), the same command that closes them [after a merge](#after-a-merge).
@@ -128,10 +145,11 @@ only once it knows the pull request completes that todo. Starting from a todo do
 |---|---|
 | `bin/office.js` | The `office` command |
 | `src/core/` | Hiring, firing, trimming and the ledger. No dependencies |
-| `src/core/claude.js` | The only file that runs the Claude CLI |
+| `src/core/claude.js` | Runs the Claude CLI on this computer |
 | `plugin/` | What every worker is given: the `office` command and `/office:hire` |
 | `src/core/trees.js`, `sweep.js`, `trash.js` | Which trees can go, and where they go |
 | `src/core/after.js`, `checkout.js` | What follows a merge |
+| `src/core/server.js`, `visit.js` | Workers on a server: the ssh side, and what runs there |
 | `src/core/todos.js` | Reads todos and writes them into a worker's prompt |
 | `src/core/recover.js` | Brings workers back after a reboot |
 | `src/server/` | The local web server and terminal connections |
@@ -149,7 +167,7 @@ Everything runs headless.
 
     npm test             # rules only
     npm run test:page    # the page in a browser, with a fake Claude and software 3D
-    npm run test:e2e     # real sessions: four small Haiku ones. This repo must be trusted by Claude
+    npm run test:e2e     # real sessions, small Haiku ones, here and on the server if it answers. This repo must be trusted by Claude
     npm run test:perf    # frame rate with 20 workers on this machine's GPU
 
 GitHub runs the first two on every pull request.

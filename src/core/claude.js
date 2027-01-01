@@ -1,9 +1,10 @@
-// The only file that runs the Claude CLI. A home-server host would get its own version of this.
+// Runs the Claude CLI on this computer. For one on a server see server.js.
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import * as server from './server.js';
 
 export const CLAUDE = process.env.OFFICE_CLAUDE ?? 'claude';
 
@@ -35,7 +36,9 @@ export function run(args, { cwd, timeout = 60_000, env = cleanEnv() } = {}) {
 
 // Claude's own title for a session, its line about what the session is doing, and what it wants from you. `claude agents`
 // does not pass these on, or in the title's case does not say that it is only a stand-in, so they come from its state file. That file is not a promised format: without it the office only says less.
-const stateOf = id => JSON.parse(fs.readFileSync(path.join(process.env.CLAUDE_CONFIG_DIR ?? path.join(os.homedir(), '.claude'), 'jobs', id, 'state.json'), 'utf8'));
+function stateOf(id) {
+  try { return JSON.parse(fs.readFileSync(path.join(process.env.CLAUDE_CONFIG_DIR ?? path.join(os.homedir(), '.claude'), 'jobs', id, 'state.json'), 'utf8')); } catch (e) { const s = server.stateThere(id); if (s) return s; throw e; }
+}
 export function activity(id) {
   try {
     const s = stateOf(id);
@@ -66,24 +69,27 @@ export async function stop(id) {
   if (!(await ended(5000))) throw new ClaudeError(`Its process ${pid} does not end`);
 }
 export const alive = pid => { try { process.kill(pid, 0); return true; } catch { return false; } };
-export const logs = id => run(['logs', id]);
+export const logs = (id, host) => (host ? server.logs(host, id) : run(['logs', id]));
 // Starts a dead session's process again. It waits for input; an unfinished task is not picked up.
 export const wake = id => run(['respawn', id], { env: workerEnv() });
 // Continues a dead session under the same id, with the options it was hired with.
 export const carryOn = ({ sessionId, cwd }, prompt) => run(['--bg', '--resume', sessionId, '--', prompt], { cwd, env: workerEnv() });
 export const remove = id => run(['rm', id]);
 
+// A `guest` runs on a server, where the office's plugin and its ledger are not, so it cannot hire.
 // Never pass --name: it replaces the title Claude would write, for good and everywhere. `tree` is the name of its tree.
-export async function startBackground({ cwd, tree, model, permissionMode, prompt }) {
-  const args = ['--bg', '--plugin-dir', PLUGIN];
+export async function startBackground({ cwd, tree, model, permissionMode, prompt, guest }) {
+  const args = ['--bg', ...(guest ? [] : ['--plugin-dir', PLUGIN])], env = guest ? cleanEnv() : workerEnv();
+  // If this is what starts Claude's service, it must not keep paths that are about to be removed.
+  if (guest) for (const k of Object.keys(env)) if (k.startsWith('OFFICE_')) delete env[k];
   // Claude's service hands PATH on to a worker but not other variables. Without this one, a worker of an office that
   // keeps its own state would hire into the default office.
-  if (process.env.OFFICE_STATE_DIR) args.push('--settings', JSON.stringify({ env: { OFFICE_STATE_DIR: process.env.OFFICE_STATE_DIR } }));
+  if (process.env.OFFICE_STATE_DIR && !guest) args.push('--settings', JSON.stringify({ env: { OFFICE_STATE_DIR: process.env.OFFICE_STATE_DIR } }));
   if (tree) args.push('--worktree', tree);
   if (model) args.push('--model', model);
   if (permissionMode) args.push('--permission-mode', permissionMode);
   if (prompt) args.push('--', prompt);
-  const out = await run(args, { cwd, env: workerEnv() });
+  const out = await run(args, { cwd, env });
   const id = out.match(/backgrounded\s*·\s*([0-9a-f]{8})/)?.[1];
   if (!id) throw new ClaudeError(`Claude started, but its id was not in the output:\n${out}`);
   return id;
