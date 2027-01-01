@@ -76,23 +76,27 @@ const BOOT = `import fs from 'node:fs'; import os from 'node:os'; import path fr
 const lines = readline.createInterface({ input: process.stdin })[Symbol.asyncIterator](), say = m => new Promise(ok => process.stdout.write('\\n${MARK}' + JSON.stringify(m) + '\\n', ok));
 process.stdout.on('error', () => {}); await say({ here: true });
 const { files, config, request } = JSON.parse((await lines.next()).value), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'office-visit-'));
+const waiting = new Map(), broken = () => new Error('the connection was lost'); let asked = 0, lost = false, out;
+const ask = q => new Promise((ok, bad) => { if (lost) return bad(broken()); waiting.set(++asked, { ok, bad }); say({ ask: q, n: asked }); });
+(async () => { for (let l; !(l = await lines.next()).done;) { const { n, answer, error } = JSON.parse(l.value), w = waiting.get(n); waiting.delete(n); if (error) w.bad(new Error(error)); else w.ok(answer); } lost = true; for (const w of waiting.values()) w.bad(broken()); })();
 try {
   for (const [f, text] of Object.entries({ ...files, 'package.json': '{"type":"module"}', 'config.json': JSON.stringify(config) })) { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), text); }
-  Object.assign(process.env, { OFFICE_CONFIG: path.join(dir, 'config.json'), OFFICE_STATE_DIR: path.join(dir, 'state') });
+  Object.assign(process.env, { OFFICE_GUEST: '1', OFFICE_CONFIG: path.join(dir, 'config.json'), OFFICE_STATE_DIR: path.join(dir, 'state') });
   const { handle } = await import(path.join(dir, 'core/visit.js'));
-  await say({ result: await handle(request, async q => { await say({ ask: q }); const a = await lines.next(); if (a.done) throw new Error('the connection was lost'); const { answer, error } = JSON.parse(a.value); if (error) throw new Error(error); return answer; }) });
-} catch (e) { await say({ error: { ...e, message: e.message } }); } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  out = { result: await handle(request, ask) };
+} catch (e) { out = { error: { ...e, message: e.message } }; }
+fs.rmSync(dir, { recursive: true, force: true }); await say(out); // Whoever hears the answer can count on nothing being left here.
 process.exit();`;
 
-// Runs one request there. It can ask things back, which `answer` gives: GitHub is only asked from this computer.
-export function visit(host, request, answer = () => { throw new Error('nobody to ask'); }) {
+// Runs one request there. It can ask things back, several at once, which `answer` gives: GitHub is only asked from this computer.
+export function visit(host, request, answer = () => { throw new Error('nobody to ask'); }, timeout = 3 * 60_000) {
   return new Promise((ok, bad) => {
     const { project, projectsDir, trash } = server()?.host === host ? server() : {};
     const p = spawn(SSH(), [...alone, host, login(`exec node --input-type=module -e ${quote(BOOT)}`)], { stdio: 'pipe' }); let buf = '', err = '', here = false, done = false;
-    const timer = setTimeout(() => p.kill(), 3 * 60_000), end = (f, v) => { if (done) return; done = true; clearTimeout(timer); f(v); };
+    const timer = setTimeout(() => p.kill(), timeout), end = (f, v) => { if (done) return; done = true; clearTimeout(timer); f(v); };
     const heard = m => {
       if (m.here) { here = true; p.stdin.write(`${JSON.stringify({ files: files(), config: { project, projectsDir, trash }, request })}\n`); }
-      if (m.ask) Promise.resolve().then(() => answer(m.ask)).then(a => ({ answer: a }), e => ({ error: e.message })).then(a => p.stdin.write(`${JSON.stringify(a)}\n`));
+      if (m.ask) Promise.resolve().then(() => answer(m.ask)).then(a => ({ n: m.n, answer: a }), e => ({ n: m.n, error: e.message })).then(a => p.stdin.write(`${JSON.stringify(a)}\n`));
       if (m.error) end(bad, Object.assign(new Error(m.error.message), m.error)); if ('result' in m) end(ok, m.result);
     };
     p.stdin.on('error', () => {}); p.stderr.on('data', d => { err = (err + d).slice(-4000); }); p.on('error', e => end(bad, e));

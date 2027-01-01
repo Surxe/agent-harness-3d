@@ -14,11 +14,12 @@ export const box = (...a) => solid(cube, ...a);
 export const ball = (r, ...a) => solid(sphere, r, r, r, ...a);
 export const post = (r, h, ...a) => solid(tube, r, h, r, ...a);
 
+export const TEAL = '#35c4b5';
 const hash = s => [...s].reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) >>> 0, 7);
 const pick = (list, n) => list[n % list.length];
 
-// Faces -z. The arms pivot at the shoulder.
-export function person(name) {
+// Faces -z. The arms pivot at the shoulder. Those on a server wear a headset and a dark vest.
+export function person(name, { far = false } = {}) {
   const n = hash(name), g = new THREE.Group(), shirt = new THREE.Color().setHSL((n % 360) / 360, 0.55, 0.5);
   const skin = pick(['#f0c8a0', '#c98e62', '#8a5a3b', '#e6b48c'], n >> 4), hair = pick(['#2b1d14', '#6b3f1d', '#c9a24a', '#1c1c22', '#8a3b1d'], n >> 7);
   g.add(box(0.5, 0.08, 0.5, '#2a2c33', 0, 0.52, 0.05), box(0.46, 0.6, 0.08, '#2a2c33', 0, 0.9, 0.3), box(0.08, 0.5, 0.08, '#555555', 0, 0.26, 0.05));
@@ -26,6 +27,10 @@ export function person(name) {
   body.add(box(0.42, 0.52, 0.26, shirt, 0, 0.28, 0.05), box(0.17, 0.15, 0.45, '#33405c', -0.11, 0.05, -0.2), box(0.17, 0.15, 0.45, '#33405c', 0.11, 0.05, -0.2));
   const head = new THREE.Group(); head.position.set(0, 0.56, 0.03); body.add(head);
   head.add(box(0.27, 0.28, 0.27, skin, 0, 0.16, 0), box(0.3, 0.11, 0.3, hair, 0, 0.32, 0.01), box(0.3, 0.2, 0.07, hair, 0, 0.21, 0.14));
+  if (far) {
+    body.add(box(0.45, 0.46, 0.3, '#23303a', 0, 0.29, 0.05), box(0.46, 0.06, 0.31, TEAL, 0, 0.24, 0.05));
+    head.add(box(0.36, 0.05, 0.08, '#1b2228', 0, 0.4, 0), box(0.06, 0.2, 0.08, '#1b2228', -0.17, 0.3, 0), box(0.06, 0.2, 0.08, '#1b2228', 0.17, 0.3, 0), box(0.07, 0.14, 0.15, TEAL, -0.18, 0.16, 0), box(0.07, 0.14, 0.15, TEAL, 0.18, 0.16, 0), box(0.03, 0.03, 0.18, '#1b2228', -0.18, 0.09, -0.12));
+  }
   const arm = x => { const p = new THREE.Group(); p.position.set(x, 0.49, 0.03); p.add(box(0.12, 0.46, 0.13, shirt, 0, -0.2, 0), box(0.11, 0.1, 0.12, skin, 0, -0.47, 0)); body.add(p); return p; };
   return { g, body, head, L: arm(-0.28), R: arm(0.28), shirt };
 }

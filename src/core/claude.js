@@ -13,12 +13,16 @@ const PER_SESSION = ['CLAUDECODE', 'CLAUDE_CODE_SESSION_ID', 'CLAUDE_CODE_ENTRYP
 export function cleanEnv(env = process.env) {
   const out = { ...env };
   for (const key of PER_SESSION) delete out[key];
+  // On a server our code is there for a moment only. If this is what starts Claude's service, it must not keep paths that are about to be removed.
+  if (env.OFFICE_GUEST) for (const key of Object.keys(out)) if (key.startsWith('OFFICE_')) delete out[key];
   return out;
 }
 
-// What every worker gets, whatever project it is in: the `office` command and /office:hire.
+// What every worker gets, whatever project it is in: the `office` command and /office:hire. Not on a server (a `guest`), where the
+// plugin and the ledger are not, so workers there cannot hire.
 export const PLUGIN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../plugin');
-function workerEnv() { const env = cleanEnv(); return { ...env, PATH: `${path.join(PLUGIN, 'bin')}:${env.PATH}` }; }
+const guest = () => !!process.env.OFFICE_GUEST;
+function workerEnv() { const env = cleanEnv(); return guest() ? env : { ...env, PATH: `${path.join(PLUGIN, 'bin')}:${env.PATH}` }; }
 
 export class ClaudeError extends Error {}
 
@@ -76,20 +80,17 @@ export const wake = id => run(['respawn', id], { env: workerEnv() });
 export const carryOn = ({ sessionId, cwd }, prompt) => run(['--bg', '--resume', sessionId, '--', prompt], { cwd, env: workerEnv() });
 export const remove = id => run(['rm', id]);
 
-// A `guest` runs on a server, where the office's plugin and its ledger are not, so it cannot hire.
 // Never pass --name: it replaces the title Claude would write, for good and everywhere. `tree` is the name of its tree.
-export async function startBackground({ cwd, tree, model, permissionMode, prompt, guest }) {
-  const args = ['--bg', ...(guest ? [] : ['--plugin-dir', PLUGIN])], env = guest ? cleanEnv() : workerEnv();
-  // If this is what starts Claude's service, it must not keep paths that are about to be removed.
-  if (guest) for (const k of Object.keys(env)) if (k.startsWith('OFFICE_')) delete env[k];
+export async function startBackground({ cwd, tree, model, permissionMode, prompt }) {
+  const args = ['--bg', ...(guest() ? [] : ['--plugin-dir', PLUGIN])];
   // Claude's service hands PATH on to a worker but not other variables. Without this one, a worker of an office that
   // keeps its own state would hire into the default office.
-  if (process.env.OFFICE_STATE_DIR && !guest) args.push('--settings', JSON.stringify({ env: { OFFICE_STATE_DIR: process.env.OFFICE_STATE_DIR } }));
+  if (process.env.OFFICE_STATE_DIR && !guest()) args.push('--settings', JSON.stringify({ env: { OFFICE_STATE_DIR: process.env.OFFICE_STATE_DIR } }));
   if (tree) args.push('--worktree', tree);
   if (model) args.push('--model', model);
   if (permissionMode) args.push('--permission-mode', permissionMode);
   if (prompt) args.push('--', prompt);
-  const out = await run(args, { cwd, env });
+  const out = await run(args, { cwd, env: workerEnv() });
   const id = out.match(/backgrounded\s*·\s*([0-9a-f]{8})/)?.[1];
   if (!id) throw new ClaudeError(`Claude started, but its id was not in the output:\n${out}`);
   return id;

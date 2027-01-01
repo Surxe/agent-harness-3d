@@ -12,7 +12,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 Object.assign(process.env, { OFFICE_CLAUDE: path.join(HERE, 'fake-claude.js'), OFFICE_GH: path.join(HERE, 'fake-gh.js') });
 for (const k of ['OFFICE_PROJECT', 'OFFICE_PROJECTS_DIR', 'OFFICE_CONFIG', 'OFFICE_TRASH_DIR']) delete process.env[k]; // A worker running this can inherit these.
 const { fire, hire, list } = await import('../src/core/workers.js'), { trim } = await import('../src/core/trim.js'), ledger = await import('../src/core/ledger.js'), { afterMerges } = await import('../src/core/after.js');
-const { lastLook, locate, look, projectsThere, quote } = await import('../src/core/server.js'), { survey } = await import('../src/core/sweep.js'), { slug } = await import('../src/core/merged.js');
+const { lastLook, locate, look, projectsThere, quote } = await import('../src/core/server.js'), { purgeThere, survey, sweepThere } = await import('../src/core/sweep.js'), { slug } = await import('../src/core/merged.js');
 
 let dir, s, game; const one = async o => (await list(o))[0], trashed = () => { try { return fs.readdirSync(path.join(s.projects, '.office-trash')); } catch { return []; } };
 const configure = c => { fs.mkdirSync(path.join(dir, 'config/agent-office'), { recursive: true }); fs.writeFileSync(path.join(dir, 'config/agent-office/config.json'), JSON.stringify(c)); };
@@ -32,7 +32,7 @@ test('a worker is hired on the server, in its own tree, and nothing of the offic
   assert.deepEqual(fs.readdirSync(path.join(s.far, 'tmp')), []); assert.deepEqual(fs.readdirSync(path.join(s.far, 'home')).filter(f => f !== '.cache').sort(), ['.bash_profile', '.claude', '.gitconfig', 'bin']);
 });
 test('it is listed with its title and what it does, like one here', async () => {
-  const w = await hire({ project: `far:${game}`, prompt: 'finish it' }); const me = await one(); assert.deepEqual([me.status, me.title, me.doing, me.desk], ['done', 'About finish it', 'Doing: finish it', 0]); assert.match(office('list'), new RegExp(`${w.id}  done +boris +on far About finish it`));
+  const w = await hire({ project: `far:${game}`, prompt: 'finish it' }); const me = await one(); assert.deepEqual([me.status, me.title, me.doing, me.desk], ['done', 'About finish it', 'Doing: finish it', -1]); assert.match(office('list'), new RegExp(`${w.id}  done +boris +on far About finish it`));
   const here = await hire({ project: path.join(dir, 'here'), prompt: 'work here' }); assert.deepEqual((await list()).map(x => [x.host, x.status, x.name]), [['far', 'done', 'boris'], ['local', 'working', 'mabel']]); assert.equal(here.desk, undefined);
 });
 test('only sessions the office hired are shown', async () => { fs.writeFileSync(path.join(s.far, 'agents/12345678.json'), JSON.stringify({ id: '12345678', state: 'done', cwd: s.far })); await hire({ project: 'far:', prompt: 'x' }); assert.equal((await list()).length, 1); assert.equal(lastLook('far').sessions.length, 1); });
@@ -60,6 +60,40 @@ test('GitHub out of reach keeps the tree', async () => { const w = await hire({ 
 test('a pull request made there is noticed', async () => {
   const w = await hire({ project: `far:${game}`, prompt: 'finish' }), url = 'https://github.com/me/game/pull/3'; fs.writeFileSync(s.file(w.id), JSON.stringify({ children: [{ kind: 'pr', href: url }] })); await look('far');
   fs.writeFileSync(path.join(dir, 'views.json'), JSON.stringify({ [url]: { state: 'MERGED', baseRefName: 'main', body: '' } })); await afterMerges(); assert.ok((await one()).prs[0].mergedAt);
+});
+
+// Trees nobody hired: one merged, one with a file that was not committed.
+const stray = (name, { note, at = game } = {}) => { const t = path.join(at, '.claude/worktrees', name); git(at, 'worktree', 'add', '-q', '-b', name, t, 'origin/main'); git(t, 'commit', '-q', '--allow-empty', '-m', name); if (note) fs.writeFileSync(path.join(t, 'note.txt'), 'x'); return { dir: t, pr: [{ number: 4, state: 'MERGED', headRefOid: git(t, 'rev-parse', 'HEAD') }] }; };
+test('stray trees there go to the trash there once merged, and the rest say why they stay', async () => {
+  const a = stray('done'), b = stray('busy', { note: true }), c = stray('alone'); fs.writeFileSync(path.join(a.dir, '.env'), 'KEY=1'); prs({ done: a.pr, busy: b.pr }); const says = r => Object.fromEntries(r.trees.map(t => [t.name, t.why ?? 'goes']));
+  const dry = await sweepThere('far', { dry: true }); assert.deepEqual(says(dry), { 'far:game/alone': 'no pull request for alone', 'far:game/busy': 'uncommitted changes', 'far:game/done': 'goes' }); assert.ok(fs.existsSync(a.dir)); assert.equal(dry.trash.trees, 0);
+  const did = await sweepThere('far'); assert.deepEqual(did.trees.filter(t => t.gone).map(t => t.name), ['far:game/done']); assert.deepEqual([a, b, c].map(t => fs.existsSync(t.dir)), [false, true, true]); assert.equal(did.trash.trees, 1); assert.ok(did.trash.root.startsWith(s.projects));
+  assert.equal(fs.readFileSync(path.join(s.projects, '.office-trash', trashed()[0], 'tree/.env'), 'utf8'), 'KEY=1'); assert.deepEqual(fs.readdirSync(path.join(s.far, 'tmp')), []);
+});
+test('many trees there are asked about at once, and each gets its own answer', async () => {
+  const all = Array.from({ length: 9 }, (_, i) => stray(`s${i}`)), lookup = async (origin, branch) => { const i = Number(branch.slice(1)); await new Promise(r => setTimeout(r, (9 - i) * 20)); return i % 2 ? all[i].pr : []; };
+  assert.deepEqual((await sweepThere('far', { lookup })).trees.filter(t => t.gone).map(t => t.name).sort(), [1, 3, 5, 7].map(i => `far:game/s${i}`));
+});
+test('a finished worker there moves out of its merged tree and keeps its desk; one at work is left alone', async () => {
+  const w = await hire({ project: `far:${game}`, prompt: 'finish' }), at = treeOf(w), busy = await hire({ project: `far:${game}`, prompt: 'work' }), there = treeOf(busy), sit = (id, cwd) => { const f = path.join(s.far, 'agents', `${id}.json`); fs.writeFileSync(f, JSON.stringify({ ...s.agent(id), cwd })); };
+  for (const [x, t] of [[w, at], [busy, there]]) { git(t, 'commit', '-q', '--allow-empty', '-m', 'work'); sit(x.id, t); } prs(Object.fromEntries([at, there].map(t => [git(t, 'branch', '--show-current'), [{ number: 5, state: 'MERGED', headRefOid: git(t, 'rev-parse', 'HEAD') }]])));
+  const { trees } = await sweepThere('far'); assert.deepEqual(trees.map(t => [t.name, t.why]), [['far:game/boris', null], ['far:game/mabel', 'mabel is not finished']]); assert.ok(!fs.existsSync(at) && fs.existsSync(there));
+  const mine = s.calls().filter(c => c.args[1] === w.id), woken = mine.at(-1); assert.deepEqual(mine.map(c => c.args[0]).filter(a => a !== 'logs'), ['stop', 'respawn']); assert.ok(!woken.path.includes('plugin'), woken.path); assert.equal((await one()).desk, -1);
+  assert.deepEqual(fs.readFileSync(path.join(dir, 'state/ledger.jsonl'), 'utf8').trim().split('\n').map(l => JSON.parse(l)).filter(e => e.id === w.id).map(e => e.type), ['hired', 'moving', 'moved'], 'nobody could join it meanwhile');
+});
+test('a session there that is not the office\'s keeps its tree', async () => { const a = stray('done'); prs({ done: a.pr }); fs.writeFileSync(path.join(s.far, 'agents/12345678.json'), JSON.stringify({ id: '12345678', pid: 1, state: 'done', status: 'idle', cwd: a.dir })); assert.match((await sweepThere('far')).trees[0].why, /another session/); });
+test('a connection that breaks during a sweep loses nothing, and a worker on the move is woken', async () => {
+  const w = await hire({ project: `far:${game}`, prompt: 'finish' }), at = treeOf(w); git(at, 'commit', '-q', '--allow-empty', '-m', 'work'); fs.writeFileSync(path.join(s.far, 'agents', `${w.id}.json`), JSON.stringify({ ...s.agent(w.id), cwd: at })); const pr = [{ number: 5, state: 'MERGED', headRefOid: git(at, 'rev-parse', 'HEAD') }];
+  let asked = 0; await assert.rejects(sweepThere('far', { lookup: () => { if (!asked++) return pr; s.set('down'); return new Promise(() => {}); } }), /lost halfway/); for (let i = 0; i < 200 && fs.readdirSync(path.join(s.far, 'tmp')).length; i++) await new Promise(r => setTimeout(r, 50));
+  assert.deepEqual(fs.readdirSync(path.join(s.far, 'tmp')), []); assert.ok(fs.existsSync(at)); assert.deepEqual(s.calls().filter(c => c.args[1] === w.id).map(c => c.args[0]), ['stop', 'respawn']);
+});
+test('the trash there is emptied after two weeks, also without the sweep', async () => {
+  const a = stray('done'), b = stray('later'); prs({ done: a.pr, later: b.pr }); await sweepThere('far'); const root = path.join(s.projects, '.office-trash'), old = path.join(root, trashed().find(n => n.endsWith('done')), 'info.json'); fs.writeFileSync(old, JSON.stringify({ ...JSON.parse(fs.readFileSync(old)), at: new Date(Date.now() - 15 * 86_400_000) }));
+  await purgeThere('far'); assert.equal(trashed().length, 1); assert.match(trashed()[0], /later$/);
+});
+test('office trim covers both computers, and says so when one cannot be reached', async () => {
+  const a = stray('done'), b = stray('busy', { note: true }); prs({ done: a.pr, busy: b.pr }); const dry = office('trim', '--dry-run'); assert.match(dry, /Would go to the trash:\n  far:game\/done  \(done\)\nStays:\n  far:game\/busy  uncommitted changes\nTrash: 0 trees.*\nTrash on far: 0 trees/); assert.ok(fs.existsSync(a.dir));
+  assert.match(office('trim'), /Moved to the trash:\n  far:game\/done[^]*Trash on far: 1 tree/); assert.ok(!fs.existsSync(a.dir)); s.set('down'); assert.match(office('trim', '--dry-run'), /Stays:\n  nothing\nNot looked at: far cannot be reached/);
 });
 
 test('out of reach, its workers say so, keep their title, and come back', async () => {

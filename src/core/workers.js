@@ -21,7 +21,7 @@ export function claimName(project) {
 }
 
 // Starts the session, on whichever computer this runs. `unused` on an error says the name can be given to someone else.
-export async function place({ dir, name, base, model, permissionMode, prompt, guest = false }) {
+export async function place({ dir, name, base, model, permissionMode, prompt }) {
   const at = await resolveProject(dir).catch(e => { throw Object.assign(e.code === 'ENOENT' ? new Error(`There is no folder ${dir}`) : e, { unused: true }); });
   if (base && !at.git) throw Object.assign(new Error(`${at.path} is not a git repo, so there is no branch ${base} to start from`), { unused: true });
   if (at.git && fs.existsSync(path.join(at.path, '.claude/worktrees', name))) throw Object.assign(new Error(`There already is a tree ${name}`), { taken: true });
@@ -29,7 +29,7 @@ export async function place({ dir, name, base, model, permissionMode, prompt, gu
   if (at.git) await git(at.path, 'fetch', '--quiet', 'origin').catch(() => {});
   // Every worker in a git project gets its own tree. A plain folder has nothing to branch.
   let made = null;
-  try { if (base) made = await addTree(at.path, name, base); return { id: await claude.startBackground({ cwd: at.path, tree: at.git && name, model, permissionMode, prompt, guest }), project: at.path, tree: at.git }; }
+  try { if (base) made = await addTree(at.path, name, base); return { id: await claude.startBackground({ cwd: at.path, tree: at.git && name, model, permissionMode, prompt }), project: at.path, tree: at.git }; }
   catch (e) { if (made) await dropTree(at.path, name); throw Object.assign(e, { unused: !!(e.untrusted || (base && !made)) }); }
 }
 

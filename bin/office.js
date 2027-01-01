@@ -4,9 +4,10 @@ import { parseArgs } from 'node:util';
 import { afterMerges, settles } from '../src/core/after.js';
 import { contextOf } from '../src/core/context.js';
 import { fire, hire, list } from '../src/core/workers.js';
-import { survey, sweep, sweeps } from '../src/core/sweep.js';
+import { survey, sweep, sweepThere, sweeps } from '../src/core/sweep.js';
 import { KEEP_DAYS, purge, usage } from '../src/core/trash.js';
 import { configFile } from '../src/core/config.js';
+import { hosts } from '../src/core/server.js';
 import { trim } from '../src/core/trim.js';
 import { describe, heading } from '../src/shared/describe.js';
 
@@ -22,7 +23,7 @@ const HELP = `office: run Claude Code sessions as workers
                        how much context the session running this has used
   office list [--json] show workers
   office fire <id>     end a worker; its tree goes too unless it holds unsaved work
-  office trim          move trees that are merged and unused to the trash, in every repo
+  office trim          move trees that are merged and unused to the trash, in every repo here and on the server
       --dry-run        only say what would go, and why the rest stays
   office merged        look for merged pull requests of workers, and do what comes after: close their todos, update the
                        main checkout, and bring other computers up to date
@@ -37,10 +38,12 @@ const { values: o, positionals: [cmd, ...rest] } = parseArgs({ allowPositionals:
   project: { type: 'string' }, model: { type: 'string' }, base: { type: 'string' }, todo: { type: 'string', multiple: true }, 'permission-mode': { type: 'string' }, window: { type: 'string' }, port: { type: 'string' }, json: { type: 'boolean' }, 'dry-run': { type: 'boolean' }, standby: { type: 'boolean' }, repo: { type: 'string' }, auto: { type: 'boolean' }, help: { type: 'boolean', short: 'h' } } });
 
 async function tidy(dry) {
-  const before = dry ? [] : await trim(), all = await (dry ? survey() : sweep()); if (!dry) await purge();
-  const goes = [...before.map(n => `${n}, fired earlier`), ...all.filter(t => (dry ? !t.why : t.gone)).map(t => `${t.name}  (${t.branch})`)], stays = all.filter(t => !t.gone && t.why), width = Math.max(0, ...stays.map(t => t.name.length)), { root, trees, mb } = await usage();
+  const before = dry ? [] : await trim(), missed = [], trash = [];
+  const [here, ...there] = await Promise.all([dry ? survey() : sweep(), ...hosts().map(h => sweepThere(h, { dry }).then(r => { trash.push({ on: h, ...r.trash }); return r.trees; }, e => { missed.push(`Not looked at: ${e.message}`); return []; }))]);
+  const all = [here, ...there].flat(); if (!dry) await purge(); trash.unshift(await usage());
+  const goes = [...before.map(n => `${n}, fired earlier`), ...all.filter(t => (dry ? !t.why : t.gone)).map(t => `${t.name}  (${t.branch})`)], stays = all.filter(t => !t.gone && t.why), width = Math.max(0, ...stays.map(t => t.name.length));
   console.log([`${dry ? 'Would go to the trash' : 'Moved to the trash'}:`, ...(goes.length ? goes : ['nothing']).map(l => `  ${l}`), 'Stays:', ...(stays.length ? stays.map(t => `${t.name.padEnd(width)}  ${t.why.split('\n')[0]}`) : ['nothing']).map(l => `  ${l}`),
-    `Trash: ${trees} tree${trees === 1 ? '' : 's'}, ${mb} MB, each deleted after ${KEEP_DAYS} days. ${root}`, `The office ${sweeps() ? 'does this by itself every hour' : `does not do this by itself. To let it, set "sweep": true in ${configFile()}`}`].join('\n'));
+    ...missed, ...trash.map(({ on, root, trees, mb }) => `Trash${on ? ` on ${on}` : ''}: ${trees} tree${trees === 1 ? '' : 's'}, ${mb} MB, each deleted after ${KEEP_DAYS} days. ${root}`), `The office ${sweeps() ? 'does this by itself every hour' : `does not do this by itself. To let it, set "sweep": true in ${configFile()}`}`].join('\n'));
 }
 
 try {

@@ -93,9 +93,9 @@ export async function whyKept(t, { lookup, leaving = null } = {}) {
 // Removes a tree with a finished worker in it. The worker keeps its desk and its conversation: stopped and started again, it
 // sits in the main checkout, where Claude makes it a new tree before it changes anything.
 export async function vacate(t, options) {
-  const id = t.seated; ledger.record('moving', id);
+  const id = t.seated, note = options.note ?? ledger.record; await note('moving', id); // So that nobody joins it meanwhile, see `canJoin`.
   try { await claude.stop(id); return await removeTree(t.dir, options); } catch (e) { return e.message; }
-  finally { await claude.wake(id).catch(() => {}); ledger.record('moved', id); }
+  finally { await claude.wake(id).catch(() => {}); await Promise.resolve(note('moved', id)).catch(() => {}); }
 }
 
 // Checks again and moves the tree to the trash. Returns why it stayed, or null once it is gone.

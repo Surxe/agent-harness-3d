@@ -27,7 +27,7 @@ Workers also have the `office` command:
 | `office spawn --base <branch> "<prompt>"` | The new tree starts from that branch, for work that builds on an open pull request |
 | `office spawn - < file` | Takes a long prompt from stdin |
 | `office spawn --todo t-0279` | Starts from an open todo. Repeat it for more, and add a prompt if you like |
-| `office trim --dry-run` | Which trees would go to the trash |
+| `office trim --dry-run` | Which trees would go to the trash, here and on the server |
 | `office merged` | Finish up after merged pull requests. See [After a merge](#after-a-merge) |
 | `office context` | How many tokens the session running it has used |
 
@@ -97,7 +97,7 @@ repo has nothing to branch, so workers hired there share it and get no tree.
   nobody has its terminal open, its merged tree goes and it sits in the main checkout. There Claude makes it a new tree before
   it changes anything.
 
-`office trim --dry-run` lists what would go in every repo, and why the rest stays. `office trim` does it. To have the office do
+`office trim --dry-run` lists what would go in every repo, here and on the [server](#workers-on-a-server), and why the rest stays. `office trim` does it. To have the office do
 it every hour and after each firing, add `"sweep": true` to its [settings](#machine-settings).
 
 ## After a merge
@@ -129,7 +129,9 @@ it, under the server's name. In a shell: `office spawn --project home-server:/sr
 - The session belongs to Claude's service on the server, so it goes on when the page, the office or the connection stops.
 - When the server is out of reach, its workers say so and workers here do not notice. An open terminal joins again by itself.
 - Only workers hired from the office are shown, not other sessions there.
-- Firing works as it does here, with a trash folder on the server. Workers there cannot hire others.
+- They sit in a room of their own, through the glass door on the left, and wear a headset. Tab goes round both rooms. When the server is out
+  of reach, the lights on its racks are out.
+- Firing and [cleaning up trees](#trees) work as they do here, with a trash folder on the server. Workers there cannot hire others.
 
 ## Todos
 
@@ -154,7 +156,7 @@ only once it knows the pull request completes that todo. Starting from a todo do
 | `src/core/recover.js` | Brings workers back after a reboot |
 | `src/server/` | The local web server and terminal connections |
 | `src/server/dev.js` | Swaps in new code for `npm run dev` |
-| `src/room/` | The 3D room. `desks.js` and `travel.js` hold the rules and draw nothing |
+| `src/room/` | The 3D room. `desks.js` and `travel.js` hold the rules and draw nothing. `server.js` is the server room |
 | `src/web/` | The page around it: list, terminal, keys |
 | `test/` | Quick tests. `test/page/` drives the page with a fake Claude, `test/e2e/` with the real one |
 

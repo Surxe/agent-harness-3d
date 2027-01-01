@@ -2,6 +2,8 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { sweepThere } from '../../src/core/sweep.js';
+import { trim } from '../../src/core/trim.js';
 
 const TARGET = process.env.OFFICE_E2E_SERVER ?? 'home-server:/srv/dev/repos/home-server', [host, repo] = TARGET.split(/:(.*)/), root = path.dirname(repo), trash = path.join(root, `.office-e2e-${Date.now().toString(36)}`);
 export const serverConfig = { host, project: path.dirname(root), projectsDir: root, trash };
@@ -13,13 +15,18 @@ export async function serverReal({ office, browser, core, claude, hired, ok, unt
   await page.goto(office.link); const text = () => page.evaluate(() => window.office?.panes.get(window.office.cur)?.text() ?? ''), sees = (re, ms) => until(async () => re.test(await text()), ms), me = id => page.evaluate(i => window.office.workers.find(w => w.id === i), id);
   ok('the server\'s repos can be picked', await until(() => page.evaluate(v => [...document.querySelectorAll('#hire option')].some(o => o.value === v), TARGET)));
   const r = await page.evaluate(b => fetch('/api/hire', { method: 'POST', body: JSON.stringify(b) }).then(x => x.json()), { project: TARGET, model: 'haiku', permissionMode: 'manual', prompt: 'Use the Bash tool to run exactly: hostname > office-e2e.txt' }); if (!r.id) return ok('a worker is hired on the server', false, r.error); hired.push(r.id);
+  const resting = core.hire({ project: TARGET, model: 'haiku', permissionMode: 'manual', prompt: 'Reply with only the word: ready' }).then(w => { hired.push(w.id); return w; }); resting.catch(() => {});
   const home = `${repo}/.claude/worktrees/${r.name}`; ok('a worker is hired on the server, in its own tree', ssh(`git -C ${repo} worktree list`).includes(home) && !(await claude.list()).some(s => s.id === r.id));
   ok('its question shows here', await until(async () => (await me(r.id))?.status === 'needs', 40_000)); await page.click(`nav [data-id="${r.id}"]`); await until(() => page.evaluate(() => !window.office.room.moving)); await page.keyboard.press('Enter');
   ok('and can be answered in its terminal', await sees(/do you want to proceed/i, 10_000)); await page.keyboard.press('Enter'); ok('it shows as finished, with its title', await until(async () => { const w = await me(r.id); return w?.status === 'done' && w.title; }, 40_000), (await me(r.id))?.title); ok('it ran on the server', ssh(`cat ${home}/office-e2e.txt`) === ssh('hostname'));
   // ssh ends with 255 when told to stop, as it does when the connection breaks.
   const viewers = () => fs.readdirSync('/proc').filter(p => /^\d+$/.test(p)).filter(p => { try { const c = fs.readFileSync(`/proc/${p}/cmdline`, 'utf8'); return c.startsWith('ssh\0') && c.includes(`claude attach ${r.id}`); } catch { return false; } }).map(Number), [was] = viewers(); process.kill(was, 'SIGTERM');
   ok('a broken connection joins again by itself', await until(() => viewers().some(p => p !== was) && page.evaluate(() => window.office.panes.get(window.office.cur).ready), 15_000) && (await sees(/[❯>]/)) && (await me(r.id)).status === 'done');
-  const kept = await core.fire(r.id); ok('unsaved work there keeps its tree', /uncommitted/.test(kept.kept), kept.kept); ssh(`rm ${home}/office-e2e.txt`); const left = await core.release(r.id);
+  // Nobody opens this one. Its branch is only said to be merged, and everything else in the repo is said not to be.
+  const other = await resting, its = `${repo}/.claude/worktrees/${other.name}`, head = ssh(`git -C ${its} rev-parse HEAD`), lookup = async (_, branch) => (branch === `worktree-${other.name}` ? [{ number: 1, state: 'MERGED', headRefOid: head }] : []), one = async id => (await core.list()).find(w => w.id === id);
+  ok('a second one there finishes', await until(async () => (await one(other.id)).status === 'done', 40_000)); const dry = await sweepThere(host, { dry: true }); ok('office trim --dry-run looks at every repo there, asking GitHub from here', dry.trees.some(t => t.dir === its && /^no pull request/.test(t.why)) && dry.trees.every(t => t.dir.includes('/.claude/worktrees/')) && ssh(`test -d ${its} && echo yes`) === 'yes', `${dry.trees.length} trees`);
+  const swept = (await sweepThere(host, { projects: [repo], lookup })).trees.find(t => t.dir === its), moved = await until(async () => { const w = await one(other.id); return w.cwd === repo && w.running && w; }); ok('once merged, its tree goes there and it stays at its desk', swept.gone && moved?.desk < 0 && !ssh(`git -C ${repo} worktree list`).includes(its), swept.why ?? moved?.status); ok('its conversation is still there', /ready/i.test(await claude.logs(other.id, host))); ok('and it can be fired', !(await core.fire(other.id)).kept);
+  const kept = await core.fire(r.id); ok('unsaved work there keeps its tree', /uncommitted/.test(kept.kept), kept.kept); ssh(`rm ${home}/office-e2e.txt`); const left = (await trim({ at: host })).includes(r.name) ? '' : (await one(r.id)).kept;
   ok('without it the tree goes to the trash there, and the repo is as it was', !left && ssh(`git -C ${repo} worktree list`) === before && ssh(`ls ${trash}`).includes(r.name), left ?? ''); ssh(`rm -rf ${trash}`);
   const ids = j => JSON.parse(j).map(s => s.id ?? s.sessionId).sort().join(); ok('the sessions that were there are untouched', ids(ssh(`bash -lc 'claude agents --json --all'`)) === ids(others)); await page.context().close();
 }

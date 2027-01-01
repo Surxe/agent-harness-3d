@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { git as farGit, makeFar } from '../far.js';
 import { until } from './office.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url)), dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'office-timer-'))), repo = path.join(dir, 'projects/one'), prs = {};
@@ -30,4 +31,12 @@ test('the office finds a merge by itself, and its tree goes without waiting an h
   fs.writeFileSync(path.join(dir, 'claude/jobs', w.id, 'state.json'), JSON.stringify({ children: [{ kind: 'pr', href: url }] })); fs.writeFileSync(path.join(dir, 'views.json'), JSON.stringify({ [url]: { state: 'MERGED', baseRefName: 'main', body: 'Closes-todo: t-0042' } }));
   const t = path.join(repo, '.claude/worktrees/third'); merged('third'); fs.writeFileSync(path.join(t, 'note.txt'), 'x'); await open(); await until(() => fs.existsSync(path.join(dir, 'closed')), 'the todo to be closed'); assert.equal(fs.readFileSync(path.join(dir, 'closed'), 'utf8').trim(), 'done t-0042');
   await until(async () => (await core.list()).find(x => x.id === w.id).prs[0]?.settledAt, 'the merge to be settled'); assert.equal((await core.list()).find(x => x.id === w.id).status, 'done'); assert.ok(fs.existsSync(t));
+});
+
+test('with a server, its stray trees go too, and only with the setting', async () => {
+  await office.close(); const s = makeFar(dir), game = path.join(s.projects, 'game'), at = path.join(game, '.claude/worktrees/there'); farGit(game, 'worktree', 'add', '-q', '-b', 'there', at); farGit(at, 'commit', '-q', '--allow-empty', '-m', 'there'); prs.there = [{ number: 1, state: 'MERGED', headRefOid: farGit(at, 'rev-parse', 'HEAD') }]; fs.writeFileSync(path.join(dir, 'prs.json'), JSON.stringify(prs));
+  setting(false, { server: s.config }); await open(); await until(() => s.ssh().some(c => /office-visit-/.test(c.script)), 'the trash there to be looked at'); await new Promise(r => setTimeout(r, 1500)); assert.ok(fs.existsSync(at)); await office.close();
+  s.set('silent'); setting(true, { server: s.config }); await open(); const t = merged('fourth'), w = await core.hire({ project: repo, prompt: 'finish' }), { origin, searchParams } = new URL(office.link);
+  await fetch(`${origin}/api/fire`, { method: 'POST', body: JSON.stringify({ id: w.id }), headers: { origin, cookie: `office_${new URL(origin).port}=${searchParams.get('token')}` } }); await until(() => !fs.existsSync(t), 'the sweep here, while the server does not answer'); assert.ok(fs.existsSync(at));
+  s.set('silent', false); await until(() => logs.some(l => /Trimmed: far:game\/there/.test(l)), 'the sweep there'); assert.ok(!fs.existsSync(at));
 });

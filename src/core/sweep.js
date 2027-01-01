@@ -3,7 +3,8 @@ import path from 'node:path';
 import { config } from './config.js';
 import * as ledger from './ledger.js';
 import { listProjects } from './projects.js';
-import { hostOf } from './server.js';
+import { pullRequestsFor } from './merged.js';
+import { hostOf, visit } from './server.js';
 import { homeTree, removeTree, treesIn, vacate, whyKept } from './trees.js';
 
 // Off until the config says otherwise. `office trim` works either way.
@@ -24,6 +25,15 @@ export async function survey({ lookup, projects } = {}) {
 // Trees of fired workers are left to trim, which also ends their sessions for good.
 export async function sweep(options = {}) {
   const all = await survey(options);
-  for (const t of all) if (!t.why && !t.leaving) { t.why = await (t.seated ? vacate : (at, o) => removeTree(at.dir, o))(t, { lookup: options.lookup }); t.gone = !t.why; }
+  for (const t of all) if (!t.why && !t.leaving) { t.why = await (t.seated ? vacate : (at, o) => removeTree(at.dir, o))(t, { lookup: options.lookup, note: options.note }); t.gone = !t.why; }
   return all;
 }
+
+// The same on a server, which also empties old trees out of the trash there. There is no ledger there, so what it says about our
+// workers goes along, and a worker that is being moved is written down here. Returns the trees and what is in the trash.
+export async function sweepThere(host, { dry = false, projects, lookup = pullRequestsFor } = {}) {
+  const staff = [...ledger.read().values()].filter(w => hostOf(w) === host && (!w.firedAt || w.kept)), known = new Set(staff.map(w => w.id));
+  const answer = q => (!q.note ? lookup(q.origin, q.branch) : /^mov(ing|ed)$/.test(q.note) && known.has(q.id) ? (ledger.record(q.note, q.id), true) : Promise.reject(new Error('unknown note')));
+  const { trees, trash } = await visit(host, { act: 'sweep', dry, projects, staff }, answer, 10 * 60_000); return { trash, trees: trees.map(t => ({ ...t, name: `${host}:${t.name}` })) };
+}
+export const purgeThere = host => visit(host, { act: 'purge' });

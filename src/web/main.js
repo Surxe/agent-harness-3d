@@ -27,7 +27,7 @@ async function post(url, body) {
 }
 const say = text => { $('#error').textContent = text; };
 const worker = id => workers.find(w => w.id === id), at = desk => workers.find(w => w.desk === desk);
-const seated = () => workers.filter(w => w.desk !== null);
+const sits = w => !!w && w.desk !== null, seated = () => workers.filter(sits);
 const unread = w => ['needs', 'done', 'failed'].includes(w.status) && w.id !== cur && seen.get(w.id) !== w.status;
 
 function draw() {
@@ -163,7 +163,7 @@ function listen() {
     problem = m.problem; gone = m.server; notice(); drawUnfinished(m.unfinished ?? [], m.settling); if (!m.workers) return;
     const before = new Map(workers.map(w => [w.id, w])); workers = m.workers;
     for (const w of workers) { const old = before.get(w.id); w.changedAt = old?.status === w.status ? old.changedAt : Date.now(); if (!restored) recall(w); if (w.status === 'working') seen.delete(w.id); }
-    if (cur && !(worker(cur)?.desk >= 0)) leave(before.get(cur));
+    if (cur && !sits(worker(cur))) leave(before.get(cur));
     if (cur && worker(cur).status !== 'away') seen.set(cur, worker(cur).status);
     listProjects(m.projects);
     room?.sync(workers); if (!restored) return restore();
@@ -210,7 +210,7 @@ addEventListener('pagehide', remember); form.addEventListener('input', remember)
 function recall(w) { const m = past.marks?.[w.id]; if (!m) return; if (m.status === w.status) w.changedAt = m.changedAt; if (m.seen && w.status !== 'working') seen.set(w.id, m.seen); }
 // Puts everything back where it was, without the walk to the desk.
 function restore() {
-  restored = true; const { project, trust: asked } = past, was = worker(past.cur)?.desk >= 0 ? past.cur : null;
+  restored = true; const { project, trust: asked } = past, was = sits(worker(past.cur)) ? past.cur : null;
   if ([...form.project.options].some(o => o.value === project)) form.project.value = project;
   if (asked) return askTrust(asked);
   if (was && room) room.speed = 'instant';
