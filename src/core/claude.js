@@ -74,7 +74,7 @@ export function transcripts() {
 }
 // Its last title and the first thing that was asked in it. Only the ends are read, because these files can be very long.
 export function about(file) {
-  const END = 256 << 10, size = fs.statSync(file).size, fd = fs.openSync(file), read = from => { const b = Buffer.alloc(Math.min(END, size)); return b.toString('utf8', 0, fs.readSync(fd, b, 0, b.length, from)); };
+  const END = 1 << 20, size = fs.statSync(file).size, fd = fs.openSync(file), read = from => { const b = Buffer.alloc(Math.min(END, size)); return b.toString('utf8', 0, fs.readSync(fd, b, 0, b.length, from)); };
   try {
     const rows = text => text.split('\n').flatMap(l => { try { return [JSON.parse(l)]; } catch { return []; /* Cut off. */ } }), words = m => (typeof m === 'string' ? m : m?.find?.(c => c.type === 'text')?.text)?.trim();
     const named = rows(read(Math.max(0, size - END))).findLast(r => r.customTitle ?? r.aiTitle), asked = rows(read(0)).filter(r => r.type === 'user' && !r.isMeta).map(r => words(r.message?.content)).find(t => t && !t.startsWith('<'));

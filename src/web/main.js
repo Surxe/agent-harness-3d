@@ -3,6 +3,7 @@ import { neighbour } from '../room/desks.js';
 import { createRoom } from '../room/scene.js';
 import { heading } from '../shared/describe.js';
 import { snapshot } from '../shared/snapshot.js';
+import { pickFormer } from './former.js';
 import { GUNS, askLosses, drawGuns } from './guns.js';
 import { at as hostOf, drawList, el } from './list.js';
 import * as saved from './saved.js';
@@ -85,7 +86,7 @@ function setMotion(m) { motion = MOTIONS.includes(m) ? m : 'smooth'; $('#motion'
 $('#motion').addEventListener('change', e => { localStorage.motion = e.target.value; setMotion(e.target.value); e.target.blur(); });
 setMotion(localStorage.motion ?? (matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'));
 const KEYS = {
-  Tab: e => step(e.shiftKey ? -1 : 1), n: nextWaiting, o: () => room.look(!room.overview), f: () => shoot(), 1: () => hold('dart'), 2: () => hold('pistol'), 3: () => hold('shotgun'), h: () => hireButton.focus(), t: () => fromTodos(), '?': () => { help.open = !help.open; },
+  Tab: e => step(e.shiftKey ? -1 : 1), n: nextWaiting, o: () => room.look(!room.overview), f: () => shoot(), 1: () => hold('dart'), 2: () => hold('pistol'), 3: () => hold('shotgun'), h: () => hireButton.focus(), t: () => fromTodos(), r: () => bringBack(), '?': () => { help.open = !help.open; },
   m: () => { localStorage.motion = MOTIONS[(MOTIONS.indexOf(motion) + 1) % 3]; setMotion(localStorage.motion); },
   Enter: () => { if (cur) select(cur, { open: true }); },
 };
@@ -122,6 +123,16 @@ async function fromTodos() {
   if (picked) { form.project.value = picked.project; remember(); hire(picked); } else if (typing) (panes.get(cur) ?? trust?.pane)?.term.focus();
 }
 todosButton.addEventListener('click', () => { todosButton.blur(); fromTodos(); });
+
+// Someone who was fired or failed, with their conversation.
+let returning = false;
+async function bringBack() {
+  if (returning) return; returning = true; say('');
+  const w = await pickFormer($('#former'), id => post('/api/rehire', { id })); returning = false; if (!w) return refocus();
+  // One that failed can still have its old terminal here.
+  panes.get(w.id)?.dispose(); panes.delete(w.id); seen.delete(w.id); await arrived(w);
+}
+$('#from-former').addEventListener('click', e => { e.currentTarget.blur(); bringBack(); });
 
 // The current worker is gone. In the room you stay at the empty desk; the flat page has nothing else to show.
 function leave(w) {

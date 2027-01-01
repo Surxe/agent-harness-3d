@@ -4,6 +4,7 @@ import { parseArgs } from 'node:util';
 import { afterMerges, settles } from '../src/core/after.js';
 import { contextOf } from '../src/core/context.js';
 import { fire, hire, list } from '../src/core/workers.js';
+import { former, rehire } from '../src/core/rehire.js';
 import { survey, sweep, sweepThere, sweeps } from '../src/core/sweep.js';
 import { KEEP_DAYS, purge, usage } from '../src/core/trash.js';
 import { configFile } from '../src/core/config.js';
@@ -23,6 +24,8 @@ const HELP = `office: run Claude Code sessions as workers
                        how much context the session running this has used
   office list [--json] show workers
   office fire <id>     end a worker; its tree goes too unless it holds unsaved work
+  office rehire        show workers who were fired or failed, and whose conversation is still there
+  office rehire <id>   bring one back with its conversation. Its short name works too
   office trim          move trees that are merged and unused to the trash, in every repo here and on the server
       --dry-run        only say what would go, and why the rest stays
   office merged        look for merged pull requests of workers, and do what comes after: close their todos, update the
@@ -53,6 +56,12 @@ try {
   else if (cmd === 'context') { const window = Number(o.window ?? 1_000_000), used = contextOf(process.env.CLAUDE_CODE_SESSION_ID); console.log(`${used} tokens, ${(100 * used / window).toFixed(1)}% of ${window}`); }
   else if (cmd === 'list') { const all = await list(); console.log(o.json ? JSON.stringify(all, null, 2) : all.map(w => `${w.id}  ${w.status.padEnd(8)} ${w.name.padEnd(9)} ${w.host === 'local' ? '' : `on ${w.host} `}${w.title ? `${heading(w)}: ` : ''}${describe(w).slice(0, 60)}${w.parentName ? `  (hired by ${w.parentName})` : ''}`).join('\n') || 'No workers'); }
   else if (cmd === 'fire') { const r = await fire(rest[0]); console.log(r.kept ? `Session ended. Tree kept:\n${r.kept}` : 'Session ended and tree removed'); }
+  else if (cmd === 'rehire') {
+    const all = await former(), them = rest[0] ? all.filter(w => w.id === rest[0] || w.name === rest[0]) : [];
+    if (them.length > 1) throw new Error(`There are ${them.length} called ${rest[0]}. Use an id`);
+    if (rest[0]) { const w = await rehire(them[0]?.id ?? rest[0]); console.log(`${w.name} is back in ${w.project} (${w.id})`); }
+    else console.log(all.map(w => `${w.id}  ${w.status.padEnd(8)} ${w.name.padEnd(9)} ${w.host === 'local' ? '' : `on ${w.host} `}${(w.title ?? w.about ?? 'No title').split('\n')[0].slice(0, 70)}${w.why ? `  (${w.why.split('\n')[0]})` : ''}`).join('\n') || 'Nobody to bring back');
+  }
   else if (cmd === 'trim') await tidy(o['dry-run']);
   else if (cmd === 'merged') { const did = await afterMerges({ act: !o.auto || settles(), repo: o.repo, all: !o.auto && !o.repo }); console.log(did ? did.join('\n') || 'Nothing new was merged' : 'Another office is already doing this'); }
   // Loaded only here, so the other commands work in a fresh tree with no node_modules.

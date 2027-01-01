@@ -105,7 +105,7 @@ export const fire = (id, lookup, discard = []) => holding(`worker-${id}`, 'It is
 // The same, on whichever computer this runs. Where the worker sat is forgotten as soon as it stops. Its conversation and its last tree are
 // kept for when it is hired again, see rehire.js.
 export async function end({ id, home, discard }, lookup) {
-  const trees = await treesOf(id, home), session = claude.conversationOf(id, (await claude.list()).find(s => s.id === id)), at = await treeAt(trees.at(-1)).catch(() => null), last = at && { repo: at.repo, dir: at.dir, branch: at.branch };
+  const trees = await treesOf(id, home), session = claude.conversationOf(id, (await claude.list()).find(s => s.id === id)), at = (await Promise.all(trees.map(t => treeAt(t).catch(() => null)))).findLast(Boolean), last = at ? { repo: at.repo, dir: at.dir, branch: at.branch } : null;
   await claude.stop(id); return { trees, session, last, kept: await clear(id, trees, lookup, discard) };
 }
 

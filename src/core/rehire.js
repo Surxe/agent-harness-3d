@@ -29,18 +29,19 @@ export function talks(asked) {
 export async function former() {
   const staff = new Map((await list({ fresh: false })).map(w => [w.id, w])), all = [...ledger.read().values()];
   const ended = all.filter(w => w.firedAt || (ENDED.includes(staff.get(w.id)?.status) && ledger.canJoin(w.id))), taken = new Set(all.filter(w => !ended.includes(w)).map(talkOf).filter(Boolean)), rows = [];
+  const names = new Set(all.map(w => w.name)); // An older office gave sessions these as their titles.
   await Promise.all([...Map.groupBy(ended, hostOf)].map(async ([host, ws]) => {
     const asked = ws.map(w => ({ id: w.id, session: talkOf(w) })); let found = [], why = null;
     if (host && lastLook(host)?.away !== false) why = lastLook(host)?.why ?? `${host} was not reached yet`;
     else try { found = host ? await visit(host, { act: 'talks', asked }) : talks(asked); } catch (e) { why = e.message; }
     ws.forEach((w, i) => {
-      const t = found[i], seated = !w.firedAt; if (!t && !why && !seated && !w.kept) return; // Nothing was ever said in it, or Claude has cleaned it up.
-      const title = staff.get(w.id)?.title ?? w.title ?? t?.title;
-      rows.push({ id: w.id, name: w.name, title: title && title !== w.name ? title : null, about: w.prompt || t?.about || null, project: w.project, host: w.host, status: seated ? staff.get(w.id).status : 'fired', endedAt: w.firedAt ?? null, kept: !!w.kept, talk: t?.session ?? talkOf(w) ?? w.id, why: why ?? (t?.open ? `still open in process ${t.open}` : null) });
+      const t = found[i], seated = !w.firedAt, title = [staff.get(w.id)?.title, w.title, t?.title].find(x => x && !names.has(x)) ?? null, about = w.prompt || t?.about || null;
+      if (!why && !seated && !w.kept && !(t && (title || about))) return; // Nothing was ever said in it, or Claude has cleaned it up.
+      rows.push({ id: w.id, name: w.name, title, about, project: w.project, host: w.host, status: seated ? staff.get(w.id).status : 'fired', endedAt: w.firedAt ?? null, kept: !!w.kept, talk: t?.session ?? talkOf(w) ?? w.id, why: why ?? (t?.open ? `still open in process ${t.open}` : null) });
     });
   }));
   // A conversation that went through several hands comes back with the last one that had it.
-  return rows.sort((a, b) => !!a.endedAt - !!b.endedAt || (b.endedAt ?? '').localeCompare(a.endedAt ?? '')).filter(({ talk }) => !taken.has(talk) && taken.add(talk)).map(({ talk, ...r }) => r);
+  return rows.reverse().sort((a, b) => !!a.endedAt - !!b.endedAt || (b.endedAt ?? '').localeCompare(a.endedAt ?? '')).filter(({ talk }) => !taken.has(talk) && taken.add(talk)).map(({ talk, ...r }) => r);
 }
 
 // Returns the worker under its name, at a desk. Its id changes if its conversation was cleared or swapped in its terminal.
