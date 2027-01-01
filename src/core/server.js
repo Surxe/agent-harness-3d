@@ -44,6 +44,8 @@ export const viewer = (host, script) => [SSH(), ['-q', '-tt', ...alone, host, lo
 // ---- what the server said last, kept in a file so a restart of the office, or the shell, also knows it while the server is away
 const FILE = 'server.json', book = () => load(FILE) ?? {};
 export const lastLook = host => book()[host] ?? null;
+// The lines of a conversation that say how its last turn went, and how much of its end to look at. See turnEnded in claude.js.
+export const TURNS = '^[{].*("type":"(user|assistant)"|"subtype":"turn_duration")', TAIL = 1 << 18;
 // Claude's own file about a session there. Read like the local ones, see claude.js.
 export function stateThere(id) { for (const l of Object.values(book())) if (l.states?.[id]) return l.states[id]; return null; }
 const staffOf = host => [...ledger.read().values()].filter(w => hostOf(w) === host && !w.firedAt).map(w => w.id);
@@ -56,11 +58,11 @@ export async function look(host) {
   try {
     let s = null; try { s = server(); } catch { /* Said when it is used. */ } const root = s?.host === host ? s.projectsDir : null;
     const out = await sh(host, [`echo; echo ${quote(`${CUT}agents`)}; claude agents --json --all </dev/null || exit 9`,
-      ...ids.map(id => `f="\${CLAUDE_CONFIG_DIR:-$HOME/.claude}/jobs/${id}/state.json"; if [ -f "$f" ]; then echo; echo ${quote(CUT + id)}; cat "$f"; fi`),
+      ...ids.map(id => `f="\${CLAUDE_CONFIG_DIR:-$HOME/.claude}/jobs/${id}/state.json"; if [ -f "$f" ]; then echo; echo ${quote(CUT + id)}; cat "$f"; c=$(sed -n 's/.*"resumeSessionId": *"\\([0-9a-f-]*\\)".*/\\1/p' "$f" | head -1); t=$(ls -t "\${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/projects/*/"\${c:-none}".jsonl 2>/dev/null | head -1); if [ -n "$t" ]; then echo; echo ${quote(`${CUT}${id}-turn`)}; tail -c ${TAIL} "$t" | grep -aE ${quote(TURNS)} | tail -1 | grep -ao '"subtype":"turn_duration"'; fi; fi`),
       ...(root ? [`echo; echo ${quote(`${CUT}repos`)}; for d in ${quote(root)}/*/; do [ -e "$d/.git" ] && printf '%s\\n' "\${d%/}"; done`] : []), 'exit 0'].join('\n'));
     const parts = new Map(out.split(`\n${CUT}`).slice(1).map(p => { const i = p.indexOf('\n'); return [p.slice(0, i), p.slice(i + 1)]; })), was = lastLook(host)?.states ?? {};
     // A file can be caught while Claude writes it.
-    const states = Object.fromEntries(ids.flatMap(id => { try { return [[id, JSON.parse(parts.get(id))]]; } catch { return was[id] ? [[id, was[id]]] : []; } }));
+    const states = Object.fromEntries(ids.flatMap(id => { try { return [[id, { ...JSON.parse(parts.get(id)), turnEnded: !!parts.get(`${id}-turn`)?.trim() }]]; } catch { return was[id] ? [[id, was[id]]] : []; } }));
     now = { away: false, sessions: JSON.parse(parts.get('agents')).filter(a => ids.includes(a.id)), states, projects: root ? parts.get('repos').split('\n').filter(Boolean) : [] };
   } catch (e) { now = { away: true, why: e.message }; }
   // A look that began earlier can end later, and would not know a worker hired in between.

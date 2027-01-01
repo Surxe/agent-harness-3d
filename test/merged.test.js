@@ -121,6 +121,9 @@ test('a finished worker stays at its desk when its merged tree goes', async () =
   const { t } = await seated(), { desk } = (await list())[0]; assert.equal((await survey())[0].why, null); assert.ok(fs.existsSync(t)); const [r] = await sweep(); assert.ok(r.gone, r.why); assert.ok(!fs.existsSync(t));
   const calls = asked(); assert.ok(calls.lastIndexOf('stop') < calls.lastIndexOf('respawn')); assert.ok(!calls.includes('rm')); assert.equal((await list())[0].desk, desk); assert.ok(ledger.canJoin(w.id));
 });
+test('so does one that finished while it says someone else is still working', async () => {
+  const { t } = await seated({ state: 'working' }, { tempo: 'idle', detail: 'mabel is on the rest', resumeSessionId: `${w.id}-0000-4000-8000-000000000000` }); assert.equal((await list())[0].status, 'done'); const [r] = await sweep(); assert.ok(r.gone, r.why); assert.ok(!fs.existsSync(t));
+});
 for (const [what, change, job, want] of [['is working', { state: 'working', status: 'busy' }, {}, /not finished/], ['waits for an answer', { state: 'blocked', status: 'waiting' }, {}, /not finished/], ['left something running', {}, { inFlight: { tasks: 1 } }, /left something running/]])
   test(`its tree stays while it ${what}`, async () => { const { t, p } = await seated(change, job); const [r] = await sweep(); assert.match(r.why, want); assert.ok(fs.existsSync(t)); assert.ok(!asked().includes('stop')); p.kill(); });
 test('its tree stays while someone has its terminal open', async () => { const { p } = await seated(), viewer = spawn('sh', ['-c', 'read x', 'claude', 'attach', w.id]); await new Promise(ok => viewer.once('spawn', ok)); const [r] = await sweep(); assert.match(r.why, /open in a terminal/); viewer.kill(); p.kill(); });

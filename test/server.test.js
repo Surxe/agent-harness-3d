@@ -35,6 +35,10 @@ test('it is listed with its title and what it does, like one here', async () => 
   const w = await hire({ project: `far:${game}`, prompt: 'finish it' }); const me = await one(); assert.deepEqual([me.status, me.title, me.doing, me.desk], ['done', 'About finish it', 'Doing: finish it', -1]); assert.match(office('list'), new RegExp(`${w.id}  done +boris +on far About finish it`));
   const here = await hire({ project: path.join(dir, 'here'), prompt: 'work here' }); assert.deepEqual((await list()).map(x => [x.host, x.status, x.name]), [['far', 'done', 'boris'], ['local', 'working', 'mabel']]); assert.equal(here.desk, undefined);
 });
+test('one there that finished while it says someone else is still working is finished, and one that was interrupted is not', async () => {
+  const w = await hire({ project: `far:${game}`, prompt: 'hand over' }); assert.equal(s.agent(w.id).state, 'working'); assert.equal((await one()).status, 'done'); const talk = path.join(s.far, 'claude/projects/demo', `${s.agent(w.id).sessionId}.jsonl`);
+  fs.appendFileSync(talk, '{"type":"user","message":{"content":[{"type":"text","text":"[Request interrupted by user] é"}]}}\n'); assert.equal((await one()).status, 'needs'); fs.rmSync(talk); assert.deepEqual([(await one()).status, (await one()).title], ['needs', 'About hand over']);
+});
 test('only sessions the office hired are shown', async () => { fs.writeFileSync(path.join(s.far, 'agents/12345678.json'), JSON.stringify({ id: '12345678', state: 'done', cwd: s.far })); await hire({ project: 'far:', prompt: 'x' }); assert.equal((await list()).length, 1); assert.equal(lastLook('far').sessions.length, 1); });
 test('the default folder there, and its repos, can be hired into', async () => {
   const w = await hire({ project: 'far:' }); assert.deepEqual([w.project, w.tree], [s.projects, false]); assert.deepEqual(projectsThere(), [`far:${s.projects}`, `far:${game}`]); await assert.rejects(hire({ project: 'far:/no/such' }), /no folder \/no\/such/); assert.equal((await hire({ project: 'far:' })).name, 'mabel', 'the name was given back');

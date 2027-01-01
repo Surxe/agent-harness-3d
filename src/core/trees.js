@@ -70,7 +70,8 @@ const isOpen = id => pids().some(p => { try { const a = fs.readFileSync(`/proc/$
 // A worker that has finished, and can be moved out of a tree without cutting anything off. Returns why not, or null.
 function busy(s) {
   const { name } = ledger.read().get(s.id);
-  return s.state !== 'done' || s.status !== 'idle' ? `${name} is not finished` : claude.tasksOf(s.id) ? `${name} left something running` : isOpen(s.id) ? `${name} is open in a terminal` : null;
+  const done = s.state === 'done' || (s.state === 'working' && claude.activity(s.id).resting && claude.turnEnded(s.id));
+  return !done || s.status !== 'idle' ? `${name} is not finished` : claude.tasksOf(s.id) ? `${name} left something running` : isOpen(s.id) ? `${name} is open in a terminal` : null;
 }
 // A submodule's own commits, branches and stash are in git's data for the tree, which goes with it.
 async function submoduleWork(dir) {

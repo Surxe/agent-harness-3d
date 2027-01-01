@@ -32,6 +32,13 @@ test('a session that rests while Claude calls it working waits for you, and is n
   const w = await hire({ prompt: 'work' }), f = path.join(dir, 'agents', `${w.id}.json`); write(f, JSON.stringify({ ...JSON.parse(fs.readFileSync(f)), status: 'idle' })); job(w.id, { tempo: 'idle', detail: 'rows 5-6 done', needs: 'old question' }); const me = async () => (await list())[0];
   assert.deepEqual([(await me()).status, (await me()).waitingFor, (await me()).asking], ['needs', 'Waiting for you. Last: rows 5-6 done', null]); job(w.id, { inFlight: { tasks: 1 } }); assert.equal((await me()).status, 'working', 'it left something running');
 });
+test('one that finished while it says someone else is still working is finished, and one that was interrupted is not', async () => {
+  const w = await hire({ prompt: 'hand over' }), me = async () => (await list())[0], [row] = (await import('../src/core/claude.js')).transcripts().values(); assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'agents', `${w.id}.json`))).state, 'working');
+  assert.deepEqual([(await me()).status, (await me()).waitingFor, (await me()).doing], ['done', null, 'Doing: hand over']);
+  const add = e => fs.appendFileSync(row, `${JSON.stringify(e)}\n`); add({ type: 'user', message: { content: 'and now this' } }); assert.equal((await me()).status, 'needs', 'a later turn has not ended');
+  add({ type: 'user', message: { content: 'the line {"type":"system","subtype":"turn_duration"} in a message' } }); assert.equal((await me()).status, 'needs', 'quoting the line is not the line'); add({ type: 'assistant', message: { content: 'x'.repeat(600_000) } }); add({ type: 'system', subtype: 'turn_duration' }); assert.equal((await me()).status, 'done', 'also in a long conversation');
+  add({ type: 'user', message: { content: [{ type: 'text', text: '[Request interrupted by user]' }] } }); assert.equal((await me()).status, 'needs'); job(w.id, { resumeSessionId: 'gone' }); assert.equal((await me()).status, 'needs', 'without its conversation nobody can tell');
+});
 test('everything that would be lost is listed, and listing changes nothing', async () => {
   const w = await hire({ prompt: 'work' }), t = treeOf(w); commit(t, 'first step'); commit(t, 'second step'); write(t, 'a.txt', 'two\n'); write(t, 'new é.txt', 'x'); write(t, '.env', 'KEY=1');
   const [l, ...more] = await losses(w.id); assert.equal(more.length, 0); assert.deepEqual([l.dir, l.branch, l.submodule, l.stays], [t, 'worktree-boris', false, null]);

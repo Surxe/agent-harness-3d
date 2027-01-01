@@ -75,7 +75,7 @@ try {
   ok('a permission prompt shows as "needs you"', (await status(asker, 'needs'))?.waitingFor === 'permission prompt');
   await pick(asker); ok('the permission prompt is readable', await sees(/do you want to proceed/i)); if (shots) await page.screenshot({ path: path.join(shots, 'permission.png') });
   await page.keyboard.press('Enter'); ok('approving in the browser runs the command', await until(() => fs.existsSync(target)));
-  ok('a finished worker shows as finished', await status(asker, 'done'));
+  ok('a finished worker shows as finished', await status(asker, 'done')); ok('and its conversation says so too', await until(() => claude.turnEnded(asker)));
 
   // This reads a file Claude makes no promises about, so check the real one.
   const about = id => page.evaluate(i => office.workers.find(w => w.id === i), id), note = id => page.locator(`nav [data-id="${id}"] small`).first().textContent();
