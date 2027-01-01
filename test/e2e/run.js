@@ -40,7 +40,7 @@ async function sweepsReal() {
 }
 
 // On a page of its own, because the other checks move this one about.
-async function here() {
+async function gunsHere() {
   const own = await (await browser.newContext()).newPage(); await own.goto(office.link); const name = await gunsReal({ page: own, core, hired, ok, until, where: 'here', run: c => execFileSync('bash', ['-c', c], { encoding: 'utf8' }) });
   ok('what was discarded is in the trash', (await contents()).some(c => path.basename(c.dir) === name && ['commits.bundle', 'tree/office-e2e-draft.txt'].every(f => fs.existsSync(path.join(c.entry, f))))); await own.context().close();
 }
@@ -88,7 +88,7 @@ try {
   const titles = () => Promise.all([mover, asker, typist].map(async i => (await about(i)).title)); ok('workers hired with a task have titles too', await until(async () => (await titles()).every(Boolean), 15_000), (await titles()).join(', '));
   const kept = (await about(asker)).title, sessionId = (await claude.list()).find(s => s.id === asker).sessionId; await claude.stop(asker); await claude.carryOn({ sessionId, cwd: (await about(asker)).cwd }, 'Reply with only the word: back');
   ok('a worker brought back keeps its title', await until(async () => /back/i.test((await about(asker)).doing ?? '') && (await about(asker)).status === 'done', 25_000) && (await about(asker)).title === kept, kept);
-  await core.fire(blank); if (homes.length) await Promise.all([mergesReal(), here(), todosReal({ tmp, core, hired, ok, until }), serverReal({ office, browser, core, claude, hired, ok, until })]);
+  await core.fire(blank); if (homes.length) await Promise.all([mergesReal(), gunsHere(), todosReal({ tmp, core, hired, ok, until }), serverReal({ office, browser, core, claude, hired, ok, until })]);
 
   // Real Claude has to accept a tree made from another branch, and load the plugin that lets workers hire.
   const git = (cwd, ...a) => execFileSync('git', ['-C', cwd, ...a], { encoding: 'utf8' }).trim(), here = git(process.cwd(), 'branch', '--show-current');
