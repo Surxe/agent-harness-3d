@@ -27,7 +27,7 @@ import { Screens } from './screens.js';
 
 const OFFICE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../bin/office.js');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css' };
-const POLL_MS = 1500, ALONE_MS = 15_000, TRIM_MS = 5 * 60_000, SWEEP_MS = 60 * 60_000, MERGE_MS = 60_000, DRAIN_MS = 30_000, FAR_TICK_MS = 500, FAR_MS = 3000, FAR_AWAY_MS = 8000, FAR_IDLE_MS = 60_000, MONTH = 30 * 86_400;
+const POLL_MS = 1500, LIST_MS = 5000, ALONE_MS = 15_000, TRIM_MS = 5 * 60_000, SWEEP_MS = 60 * 60_000, MERGE_MS = 60_000, DRAIN_MS = 30_000, FAR_TICK_MS = 500, FAR_MS = 3000, FAR_AWAY_MS = 8000, FAR_IDLE_MS = 60_000, MONTH = 30 * 86_400;
 
 // `standby` is awaited once everything is loaded and before the port is taken, so a new version can wait for the old.
 export async function serve({ port = 4173, log = console.log, standby } = {}) {
@@ -84,7 +84,8 @@ export async function serve({ port = 4173, log = console.log, standby } = {}) {
   async function refresh() { const ask = ++asks; try { const now = await list({ fresh: false }); if (ask > shown) { shown = ask; workers = now; if (recovered) remember(workers); } } finally { publish(); } }
   let polling = false, polled = 0, recovered = false; // Until then, the last office's record of who was running is still needed.
   // With no page open it still looks now and then, so it knows who was working if the computer goes down.
-  const look = async () => { if (polling || (!watchers.size && Date.now() - polled < ALONE_MS)) return; polling = true; polled = Date.now(); try { await refresh(); } catch (e) { log(`Could not read sessions: ${e.message}`); } polling = false; };
+  let listed = Date.now(); // A repo that was just cloned shows up without a restart. Anything wrong with the folder or the config leaves the list as it was.
+  const look = async () => { if (polling || (!watchers.size && Date.now() - polled < ALONE_MS)) return; polling = true; polled = Date.now(); if (polled - listed > LIST_MS) { listed = polled; projects = await listProjects().catch(() => projects); } try { await refresh(); } catch (e) { log(`Could not read sessions: ${e.message}`); } polling = false; };
   // Servers are looked at on the side, and `list` uses what was found. Seldom when there is nobody to see it or nobody works there.
   let looking = false, looked = 0, closing = false; const found = () => JSON.stringify(servers().map(h => ({ ...lastLook(h), began: 0 })));
   const restFar = () => (servers().some(h => lastLook(h)?.away) ? FAR_AWAY_MS : !(workers ?? []).some(w => hostOf(w) && !w.firedAt) ? FAR_IDLE_MS : watchers.size ? FAR_MS : ALONE_MS);

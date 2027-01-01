@@ -67,6 +67,12 @@ test('a running session in it keeps it, and one that has ended does not', async 
 test('a shell or server running in it keeps it', async () => {
   const t = merged(), p = spawn('sleep', ['30'], { cwd: t }); try { await new Promise(ok => p.once('spawn', ok)); await stays(t, /sleep \(process \d+\) is running/); } finally { p.kill(); }
 });
+test('an office that runs from a tree keeps it, even when its worker is fired with the shotgun', async () => {
+  const w = await hire({ project: repo }), t = merged(), file = path.join(t, 'bin/office.js'); fs.mkdirSync(path.dirname(file)); fs.writeFileSync(file, 'setTimeout(() => {}, 30_000);'); job(w.id, { worktreePath: t });
+  const p = spawn(process.execPath, [file, 'dev', '--port', '1'], { cwd: dir }); try {
+    await new Promise(ok => p.once('spawn', ok)); await stays(t, /an office runs from it/); assert.match((await fire(w.id, undefined, [t])).kept, /an office runs from it/); assert.ok(fs.existsSync(file));
+  } finally { p.kill(); }
+});
 test('another tree inside it keeps it', async () => { const t = merged(), inner = path.join(t, '.claude/worktrees/inner'); git(t, 'worktree', 'add', '-q', '-b', 'inner', inner); assert.match((await survey()).find(x => x.dir === t).why, /another tree is inside/); });
 test('trees outside .claude/worktrees are not looked at', async () => {
   const t = path.join(dir, 'projects/one-dev'); git(repo, 'worktree', 'add', '-q', '-b', 'dev', t); pr('dev', { number: 1, state: 'MERGED', headRefOid: git(t, 'rev-parse', 'HEAD') }); merged();

@@ -1,7 +1,7 @@
 // Hiring, listing and firing. The CLI and the web server both go through here.
 import fs from 'node:fs';
 import path from 'node:path';
-import { noticePrs } from './after.js';
+import { findPrs, noticePrs } from './after.js';
 import * as claude from './claude.js';
 import * as ledger from './ledger.js';
 import { pullRequestsFor } from './merged.js';
@@ -99,7 +99,7 @@ export const fire = (id, lookup, discard = []) => holding(`worker-${id}`, 'It is
   const { w, host, order } = await present(id);
   // Claude forgets the title along with the session.
   const { title } = claude.activity(id);
-  noticePrs(w); ledger.record('leaving', id);
+  noticePrs(w); await findPrs(w); ledger.record('leaving', id);
   const { kept, ...rest } = await (host ? visit(host, { act: 'end', ...order, discard }, answers(lookup)) : end({ ...order, discard }, lookup));
   ledger.record('fired', id, { kept, ...rest, ...(title && { title }) });
   return { id, kept };

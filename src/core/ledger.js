@@ -47,7 +47,7 @@ function fold() {
     else if (type === 'moving' && workers.has(id)) workers.get(id).movingAt = at;
     else if (type === 'moved' && workers.has(id)) workers.get(id).movingAt = null;
     else if (type === 'pr') {
-      const [, repo, number] = data.url.match(/github\.com\/([^/]+\/[^/]+)\/pull\/(\d+)/), pr = prs.get(data.url) ?? { url: data.url, repo, number: Number(number), by: [], closedTodos: [] }; prs.set(data.url, pr);
+      const [, repo, number] = data.url.match(/github\.com\/([^/]+\/[^/]+)\/pull\/(\d+)/), pr = prs.get(data.url) ?? { url: data.url, repo, number: Number(number), by: [], closedTodos: [] }; prs.set(data.url, pr); if (data.branch) pr.branch = data.branch;
       if (!pr.by.includes(id)) { pr.by.push(id); workers.get(id)?.prs.push(pr); }
     } else if (prs.has(data.url)) {
       const pr = prs.get(data.url), { todo, url, ...rest } = data;
