@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'office-e2e-')), shots = process.env.OFFICE_E2E_SHOTS;
 process.env.OFFICE_STATE_DIR = path.join(tmp, 'state'); process.env.OFFICE_PROJECT = process.env.OFFICE_E2E_PROJECT ?? process.cwd();
-const { launch } = await import('../page/office.js'); const { serve } = await import('../../src/server/index.js'); const core = await import('../../src/core/workers.js'); const { homeTree } = await import('../../src/core/trees.js');
+const { launch } = await import('../page/office.js'); const { serve } = await import('../../src/server/index.js'); const core = await import('../../src/core/workers.js'), claude = await import('../../src/core/claude.js'); const { homeTree } = await import('../../src/core/trees.js');
 
 let failed = 0; const t0 = Date.now(), hired = [];
 const ok = (name, pass, extra = '') => { if (!pass) failed++; console.log(`${pass ? 'PASS' : 'FAIL'}  ${name}${extra ? `  (${extra})` : ''}`); return pass; };
@@ -40,9 +40,14 @@ try {
   // This reads a file Claude makes no promises about, so check the real one.
   const about = id => page.evaluate(i => office.workers.find(w => w.id === i), id), note = id => page.locator(`nav [data-id="${id}"] small`).first().textContent();
   const blank = await hire('', 'manual'); ok('a worker with no task yet needs you, and says so', (await status(blank, 'needs', 15_000)) && (await note(blank)) === 'No prompt yet', await note(blank));
+  const who = id => page.locator(`nav [data-id="${id}"] .who`).innerText(), shortName = (await about(blank)).name; ok('it goes by its short name', (await about(blank)).title === null && new RegExp(`^${shortName}$`, 'i').test(await who(blank)), await who(blank));
   await pick(blank); await page.keyboard.type('Reply with only a question asking which colour I prefer.'); await page.waitForTimeout(400); await page.keyboard.press('Enter');
   ok('a task typed in the terminal shows in the list', await until(async () => (await about(blank)).doing && /colou?r|question/i.test(await note(blank)), 25_000), await note(blank));
   ok('its question shows when it needs you', await until(async () => (await about(blank)).status === 'needs' && /colou?r/i.test(await note(blank)), 25_000), await note(blank));
+  ok('Claude titles it after its first typed task', await until(async () => (await about(blank)).title && (await who(blank)).includes(shortName), 15_000), (await who(blank)).replace(/\s+/g, ' '));
+  ok('workers hired with a task have titles too', await until(async () => { const all = await Promise.all([mover, asker, typist, talker].map(about)); return all.every(w => w.title && w.title !== w.name); }, 15_000), (await about(talker)).title);
+  const kept = (await about(asker)).title, sessionId = (await claude.list()).find(s => s.id === asker).sessionId; await claude.stop(asker); await claude.carryOn({ sessionId, cwd: (await about(asker)).cwd }, 'Reply with only the word: back');
+  ok('a worker brought back keeps its title', await until(async () => /back/i.test((await about(asker)).doing ?? '') && (await about(asker)).status === 'done', 25_000) && (await about(asker)).title === kept, kept);
   await core.fire(blank);
 
   // Real Claude has to accept a tree made from another branch, and load the plugin that lets workers hire.

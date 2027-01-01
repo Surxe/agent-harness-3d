@@ -33,15 +33,18 @@ export function run(args, { cwd, timeout = 60_000, env = cleanEnv() } = {}) {
   });
 }
 
-// Claude's own line about what a session is doing, and what it wants from you. `claude agents` does not pass these on,
-// so they come from its state file. That file is not a promised format: without it the office only says less.
+// Claude's own title for a session, its line about what the session is doing, and what it wants from you. `claude agents`
+// does not pass these on, or in the title's case does not say that it is only a stand-in, so they come from its state file. That file is not a promised format: without it the office only says less.
 export function activity(id) {
   try {
     const s = JSON.parse(fs.readFileSync(path.join(process.env.CLAUDE_CONFIG_DIR ?? path.join(os.homedir(), '.claude'), 'jobs', id, 'state.json'), 'utf8'));
     const text = v => (typeof v === 'string' && v.trim() ? v.trim().replace(/\s+/g, ' ').slice(0, 300) : null);
-    // Before its first task a session says "starting…", then "(idle — send a prompt to start)".
-    return /^(\(idle\b|starting…$)/.test(s.detail ?? '') ? { doing: null, asking: null, fresh: true } : { doing: text(s.detail), asking: text(s.needs), fresh: false };
-  } catch { return { doing: null, asking: null, fresh: false }; }
+    // Until Claude or the user has named a session, its name is a piece of the prompt or its tree, with no source.
+    const title = s.nameSource ? text(s.name) : null;
+    // Before its first task a session says "starting…", then "(idle — send a prompt to start)". Left alone for 45
+    // seconds it says it is stuck on a startup dialog, even when its prompt is simply empty.
+    return /^(\(idle\b|starting…$|stuck on a startup dialog$)/.test(s.detail ?? '') ? { title, doing: null, asking: null, fresh: true } : { title, doing: text(s.detail), asking: text(s.needs), fresh: false };
+  } catch { return { title: null, doing: null, asking: null, fresh: false }; }
 }
 
 export const list = async () => JSON.parse(await run(['agents', '--json', '--all']));
@@ -59,12 +62,13 @@ export const wake = id => run(['respawn', id], { env: workerEnv() });
 export const carryOn = ({ sessionId, cwd }, prompt) => run(['--bg', '--resume', sessionId, '--', prompt], { cwd, env: workerEnv() });
 export const remove = (id, extra = []) => run(['rm', id, ...extra]);
 
-export async function startBackground({ cwd, name, tree, model, permissionMode, prompt }) {
-  const args = ['--bg', '--name', name, '--plugin-dir', PLUGIN];
+// Never pass --name: it replaces the title Claude would write, for good and everywhere. `tree` is the name of its tree.
+export async function startBackground({ cwd, tree, model, permissionMode, prompt }) {
+  const args = ['--bg', '--plugin-dir', PLUGIN];
   // Claude's service hands PATH on to a worker but not other variables. Without this one, a worker of an office that
   // keeps its own state would hire into the default office.
   if (process.env.OFFICE_STATE_DIR) args.push('--settings', JSON.stringify({ env: { OFFICE_STATE_DIR: process.env.OFFICE_STATE_DIR } }));
-  if (tree) args.push('--worktree', name);
+  if (tree) args.push('--worktree', tree);
   if (model) args.push('--model', model);
   if (permissionMode) args.push('--permission-mode', permissionMode);
   if (prompt) args.push('--', prompt);
