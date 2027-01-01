@@ -4,7 +4,7 @@ import { parseArgs } from 'node:util';
 import { contextOf } from '../src/core/context.js';
 import { fire, hire, list } from '../src/core/workers.js';
 import { trim } from '../src/core/trim.js';
-import { describe } from '../src/shared/describe.js';
+import { describe, heading } from '../src/shared/describe.js';
 
 const HELP = `office: run Claude Code sessions as workers
 
@@ -31,7 +31,7 @@ try {
   // Inside a worker, this variable names the session doing the hiring.
   else if (cmd === 'spawn') { const w = await hire({ project: o.project, model: o.model, base: o.base, permissionMode: o['permission-mode'], prompt: rest.join(' ') === '-' ? readFileSync(0, 'utf8').trim() : rest.join(' '), parent: process.env.CLAUDE_CODE_SESSION_ID ?? null }); console.log(`${w.name} hired in ${w.project} (${w.id})`); }
   else if (cmd === 'context') { const window = Number(o.window ?? 1_000_000), used = contextOf(process.env.CLAUDE_CODE_SESSION_ID); console.log(`${used} tokens, ${(100 * used / window).toFixed(1)}% of ${window}`); }
-  else if (cmd === 'list') { const all = await list(); console.log(o.json ? JSON.stringify(all, null, 2) : all.map(w => `${w.id}  ${w.status.padEnd(8)} ${w.name.padEnd(9)} ${describe(w).slice(0, 60)}${w.parentName ? `  (hired by ${w.parentName})` : ''}`).join('\n') || 'No workers'); }
+  else if (cmd === 'list') { const all = await list(); console.log(o.json ? JSON.stringify(all, null, 2) : all.map(w => `${w.id}  ${w.status.padEnd(8)} ${w.name.padEnd(9)} ${w.title ? `${heading(w)}: ` : ''}${describe(w).slice(0, 60)}${w.parentName ? `  (hired by ${w.parentName})` : ''}`).join('\n') || 'No workers'); }
   else if (cmd === 'fire') { const r = await fire(rest[0]); console.log(r.kept ? `Session ended. Tree kept:\n${r.kept}` : 'Session ended and tree removed'); }
   else if (cmd === 'trim') { const gone = await trim(); console.log(gone.length ? `Trimmed ${gone.join(', ')}` : 'Nothing to trim'); }
   // Loaded only here, so the other commands work in a fresh tree with no node_modules.

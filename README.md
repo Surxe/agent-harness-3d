@@ -11,6 +11,9 @@ a desk, and shows its real terminal on its monitor. The room grows as you hire.
 Or `node bin/office.js up` starts it in the background, unless it is already running, and prints the link. That is
 what a desktop icon should run. `office down` stops it. Its log is in `~/.local/state/agent-office/`.
 
+A worker goes by the title Claude gives its session, the same one `/resume` shows, with a short name like boris beside it. The
+short name belongs to the office: it is also the name of the worker's tree. Until Claude has written a title, it stands alone.
+
 Pick a project and press Hire, then tell the worker what to do in its terminal. To hire one with a task already
 set, or on another model, use a shell: `node bin/office.js spawn "<prompt>"`.
 

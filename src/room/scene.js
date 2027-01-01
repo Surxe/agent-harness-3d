@@ -36,9 +36,9 @@ export function createRoom(parent, { onPick, onArrive }) {
     g.add(box(2.5, 0.07, 0.95, '#c79a63', 0, 0.76, -0.55), box(0.08, 0.76, 0.85, '#8d6a40', -1.18, 0.38, -0.55), box(0.08, 0.76, 0.85, '#8d6a40', 1.18, 0.38, -0.55), box(0.1, 0.4, 0.08, '#333333', 0.35, 0.95, -0.82), box(0.55, 0.03, 0.2, '#30333a', SEAT.x, 0.81, -0.25), post(0.05, 0.12, '#d9534f', -1.05, 0.86, -0.5));
     const pane = new THREE.Mesh(windowShape, windowPaint); pane.position.set(0, 3.3, -2.98); g.add(pane);
     g.add(box(SCREEN.w + 0.1, SCREEN.h + 0.1, 0.07, '#17181c', SCREEN.x, SCREEN.y, SCREEN.z - 0.045));
-    const screen = canvasTexture(1000, 600), sign = canvasTexture(512, 128);
+    const screen = canvasTexture(1000, 600), sign = canvasTexture(512, 160);
     const face = new THREE.Mesh(new THREE.PlaneGeometry(SCREEN.w, SCREEN.h), new THREE.MeshBasicMaterial({ map: screen.map, toneMapped: false })); face.position.set(SCREEN.x, SCREEN.y, SCREEN.z);
-    const plate = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.3), new THREE.MeshBasicMaterial({ map: sign.map, toneMapped: false, transparent: true, side: THREE.DoubleSide })); plate.position.set(SCREEN.x, SCREEN.y + 0.8, SCREEN.z);
+    const plate = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.375), new THREE.MeshBasicMaterial({ map: sign.map, toneMapped: false, transparent: true, side: THREE.DoubleSide })); plate.position.set(SCREEN.x, SCREEN.y + 0.83, SCREEN.z);
     g.add(face, plate); g.traverse(o => { o.userData.desk = n; }); scene.add(g); g.updateMatrixWorld();
     const d = { n, g, screen, sign, face, plate, worker: null, figure: null, drop: 0, drawn: '', signed: '' }; drawScreen(screen, null); return d;
   }
@@ -58,7 +58,7 @@ export function createRoom(parent, { onPick, onArrive }) {
         if (w) { d.figure = person(w.name); d.figure.g.position.set(SEAT.x, 0, SEAT.z); d.figure.g.traverse(o => { o.userData.desk = d.n; }); d.g.add(d.figure.g); d.drop = fresh ? 0 : 1; }
         d.drawn = '';
       }
-      d.worker = w; const s = `${w?.id}${w?.status}${w?.parentName}`; if (s !== d.signed) { d.signed = s; drawSign(d.sign, w); } redraw(d);
+      d.worker = w; const s = JSON.stringify([w?.id, w?.status, w?.title, w?.parentName]); if (s !== d.signed) { d.signed = s; d.says = drawSign(d.sign, w); } redraw(d);
     }
     fresh = false;
     for (const id of screens.keys()) if (!workers.some(w => w.id === id)) screens.delete(id);
@@ -122,6 +122,6 @@ export function createRoom(parent, { onPick, onArrive }) {
     set speed(v) { speed = v; }, set busy(v) { busy = v; },
     get overview() { return overview; }, get standing() { return standing; }, get moving() { return !!trip; },
     // What the headless tests look at.
-    get debug() { return { pose: { ...pose }, desks: desks.length, seated: desks.filter(d => d.figure).map(d => ({ desk: d.n, name: d.worker.name })), screens: [...screens.keys()], wall, wallTo, frames, bits: bits.length, calls: gl.info.render.calls }; },
+    get debug() { return { pose: { ...pose }, desks: desks.length, seated: desks.filter(d => d.figure).map(d => ({ desk: d.n, name: d.worker.name, sign: d.says })), screens: [...screens.keys()], wall, wallTo, frames, bits: bits.length, calls: gl.info.render.calls }; },
   };
 }

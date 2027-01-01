@@ -1,6 +1,7 @@
 import '@xterm/xterm/css/xterm.css';
 import { neighbour } from '../room/desks.js';
 import { createRoom } from '../room/scene.js';
+import { heading } from '../shared/describe.js';
 import { snapshot } from '../shared/snapshot.js';
 import { drawList } from './list.js';
 import * as saved from './saved.js';
@@ -30,7 +31,7 @@ const unread = w => ['needs', 'done', 'failed'].includes(w.status) && w.id !== c
 
 function draw() {
   drawList($('#workers'), workers, { cur, unread, onPick: id => select(id) });
-  const w = worker(cur); $('#bar b').textContent = w?.name ?? (trust ? 'Trust this project' : ''); $('#bar small').textContent = w ? w.project.split('/').pop() + (w.tree ? '' : ' · no tree of its own') : trust ? 'Answer Claude below. The worker starts once you accept.' : '';
+  const w = worker(cur); $('#bar b').textContent = w ? heading(w) : (trust ? 'Trust this project' : ''); $('#bar small').textContent = w ? (w.title ? `${w.name} · ` : '') + w.project.split('/').pop() + (w.tree ? '' : ' · no tree of its own') : trust ? 'Answer Claude below. The worker starts once you accept.' : '';
   $('#fire').hidden = $('#toggle').hidden = !w; $('#toggle').textContent = typing ? 'Close terminal' : 'Open terminal'; $('#empty').hidden = seated().length > 0 || !!trust;
   const waiting = workers.filter(unread).length; document.title = `${waiting ? `(${waiting}) ` : ''}Agent office`; remember();
 }

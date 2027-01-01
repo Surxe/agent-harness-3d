@@ -9,7 +9,7 @@ import { addTree, dropTree, removeHome } from './trees.js';
 
 const NAMES = ['boris', 'mabel', 'otto', 'pixel', 'gus', 'wanda', 'clyde', 'nori', 'fitz', 'juno', 'brick', 'tofu', 'marge', 'zed', 'pip', 'olga'];
 
-// Names become branch and folder names, so one is never used twice, even when several workers are hired at once.
+// Short names are the office's own. Claude titles the session itself. They become branch and folder names, so one is never used twice, even when several workers are hired at once.
 export function claimName(project) {
   for (let round = 1; ; round++) for (const n of NAMES) {
     const name = round === 1 ? n : `${n}-${round}`;
@@ -25,7 +25,7 @@ export async function hire({ project, prompt = '', model, permissionMode, base, 
   const name = claimName(at.path);
   // Every worker in a git project gets its own tree. A plain folder has nothing to branch.
   let id, made = null;
-  try { if (base) made = await addTree(at.path, name, base); id = await claude.startBackground({ cwd: at.path, name, tree: at.git, model, permissionMode, prompt }); }
+  try { if (base) made = await addTree(at.path, name, base); id = await claude.startBackground({ cwd: at.path, tree: at.git && name, model, permissionMode, prompt }); }
   catch (e) { if (made) await dropTree(at.path, name); if (e.untrusted || (base && !made)) ledger.release(name); throw e; }
   const entry = { name, project: at.path, tree: at.git, host: 'local', model: model ?? null, prompt, parent, ...(base && { base }) };
   ledger.record('hired', id, entry);
@@ -39,11 +39,12 @@ export async function list() {
   // The short id is the start of the full session id.
   const nameOf = session => book.find(w => session?.startsWith(w.id))?.name ?? null;
   return book.filter(w => !w.firedAt || w.kept).map(w => {
-    const s = live.get(w.id), { doing, asking, fresh } = claude.activity(w.id);
+    const s = live.get(w.id), { title, doing, asking, fresh } = claude.activity(w.id);
     // Claude counts a new worker in its own tree as working, even while it sits there without a task.
     const state = fresh && s?.state === 'working' && s.status === 'idle' ? 'blocked' : s?.state;
     return {
-      ...w, doing, asking, parentName: nameOf(w.parent), cwd: s?.cwd ?? null, startedAt: s?.startedAt ?? null, waitingFor: s?.waitingFor ?? null,
+      // Workers hired by an older office have their short name as their title.
+      ...w, title: (title === w.name ? null : title) ?? w.title ?? null, doing, asking, parentName: nameOf(w.parent), cwd: s?.cwd ?? null, startedAt: s?.startedAt ?? null, waitingFor: s?.waitingFor ?? null,
       running: s?.pid ? (s.status ?? 'idle') : null, // What its process is doing: busy, waiting or idle.
       status: w.firedAt ? 'fired' : (STATUS[state] ?? 'missing'),
     };
@@ -53,9 +54,10 @@ export async function list() {
 // Ends the session, then removes its trees if nothing in them would be lost.
 export async function fire(id, lookup) {
   if (!ledger.read().has(id)) throw new Error(`No worker with id ${id}`);
+  const { title } = claude.activity(id); // Claude forgets it along with the session.
   await claude.stop(id).catch(() => {}); // Already stopped is fine; release() reports anything that matters.
   const kept = await release(id, lookup);
-  ledger.record('fired', id, { kept });
+  ledger.record('fired', id, { kept, ...(title && { title }) });
   return { id, kept };
 }
 

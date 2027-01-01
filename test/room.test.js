@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { neighbour, overviewOf, pairsFor, viewOf, walk } from '../src/room/desks.js';
+import { twoLines } from '../src/room/monitors.js';
 import { SPEEDS, plan, shortest } from '../src/room/travel.js';
 const range = n => Array.from({ length: n }, (_, i) => i);
 
@@ -21,3 +22,8 @@ test('the camera never turns while it slides', () => {
 });
 test('instant means instant', () => { const p = plan(viewOf(0), viewOf(9), 'instant'); assert.equal(p.duration, 0); assert.deepEqual(p.at(0), viewOf(9)); });
 test('the overview fits rooms of any length', () => { for (const pairs of [2, 8, 30]) { const v = overviewOf(pairs, 1.5, 60), reach = Math.hypot(v.y, v.z - 2.2) * Math.tan(Math.PI / 6) * 1.5; assert.ok(reach > ((pairs - 1) * 2.9 + 3) / 2, `${pairs}`); } });
+test('a long title takes two lines on the sign, and is cut after that', () => {
+  const fits = t => t.length <= 12, lines = t => twoLines(t, fits);
+  assert.deepEqual(lines('! Fix it'), ['! Fix it']); assert.deepEqual(lines('! Fix the iOS build'), ['! Fix the', 'iOS build']); assert.deepEqual(lines('! Fix the iOS build on macOS'), ['! Fix the', 'iOS build o…']);
+  assert.deepEqual(lines('! Internationalization'), ['! Internati…']);
+});

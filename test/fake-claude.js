@@ -10,9 +10,9 @@ const dir = process.env.FAKE, [cmd, id, ...more] = process.argv.slice(2), args =
 const state = JSON.parse(fs.readFileSync(path.join(dir, 'state.json'))), agents = path.join(dir, 'agents');
 fs.appendFileSync(path.join(dir, 'calls'), JSON.stringify({ args, cwd: process.cwd(), session: process.env.CLAUDE_CODE_SESSION_ID ?? null, path: process.env.PATH }) + '\n');
 const file = i => path.join(agents, `${i}.json`), load = i => { try { return JSON.parse(fs.readFileSync(file(i))); } catch { return null; } };
-// Claude keeps its own line about each session in a second file.
-const save = a => { const job = path.join(dir, 'claude/jobs', a.id); fs.mkdirSync(job, { recursive: true }); fs.writeFileSync(path.join(job, 'state.json'), JSON.stringify({ state: a.state, detail: a.detail, needs: a.needs })); fs.writeFileSync(`${file(a.id)}.${process.pid}`, JSON.stringify(a)); fs.renameSync(`${file(a.id)}.${process.pid}`, file(a.id)); };
-const steer = (a, text) => Object.assign(a, { waitingFor: undefined, detail: text ? `Doing: ${text}` : '(idle — send a prompt to start)', needs: undefined }, !text ? { state: 'blocked', status: 'idle', needs: 'send a prompt to start' } : /ask/.test(text) ? { state: 'blocked', status: 'waiting', waitingFor: 'permission prompt', needs: `approve ${text}` } : /finish/.test(text) ? { state: 'done', status: 'idle' } : { state: 'working', status: 'busy' });
+// Claude keeps its own line about each session in a second file. It titles a session after its first task, unless --name did.
+const save = a => { const job = path.join(dir, 'claude/jobs', a.id); fs.mkdirSync(job, { recursive: true }); fs.writeFileSync(path.join(job, 'state.json'), JSON.stringify({ state: a.state, detail: a.detail, needs: a.needs, name: a.nameSource && a.name, nameSource: a.nameSource })); fs.writeFileSync(`${file(a.id)}.${process.pid}`, JSON.stringify(a)); fs.renameSync(`${file(a.id)}.${process.pid}`, file(a.id)); };
+const steer = (a, text) => Object.assign(a, text && !a.nameSource && { name: `About ${text}`, nameSource: 'auto' }, { waitingFor: undefined, detail: text ? `Doing: ${text}` : '(idle — send a prompt to start)', needs: undefined }, !text ? { state: 'blocked', status: 'idle', needs: 'send a prompt to start' } : /ask/.test(text) ? { state: 'blocked', status: 'waiting', waitingFor: 'permission prompt', needs: `approve ${text}` } : /finish/.test(text) ? { state: 'done', status: 'idle' } : { state: 'working', status: 'busy' });
 const fail = text => { console.error(text); process.exit(1); };
 
 function screen(a, cols, rows, input = '', mode = 'manual mode') {
@@ -26,10 +26,10 @@ else if (cmd === 'respawn') { const a = load(id); if (!a) fail('No session'); sa
 else if (cmd === '--bg' && id === '--resume') { const a = load(more[0].slice(0, 8)); if (!a) fail('No session'); a.log.push(`You said: ${args.at(-1)}`); save({ ...a, state: 'working', status: 'busy', pid: 999999999 }); console.log(`backgrounded · ${a.id} · ${a.name}`); }
 else if (cmd === '--bg') {
   if (state.untrusted) fail('Workspace not trusted. Run `claude` there once.');
-  const nid = state.live ? crypto.randomBytes(4).toString('hex') : state.nextId, name = args[args.indexOf('--name') + 1], prompt = args.includes('--') ? args.at(-1) : '';
+  const nid = state.live ? crypto.randomBytes(4).toString('hex') : state.nextId, named = args.includes('--name'), prompt = args.includes('--') ? args.at(-1) : '', name = named ? args[args.indexOf('--name') + 1] : prompt || args[args.indexOf('--worktree') + 1];
   if (/slowly/.test(prompt)) await new Promise(r => setTimeout(r, 700));
-  if (state.live) save(steer({ id: nid, sessionId: `${nid}-0000-4000-8000-000000000000`, name, prompt, cwd: process.cwd(), kind: 'background', startedAt: Date.now(), pid: 999999999, log: [`Started on: ${prompt}`] }, prompt));
-  console.log(`backgrounded · ${nid} · ${name}`);
+  if (state.live) save(steer({ id: nid, sessionId: `${nid}-0000-4000-8000-000000000000`, name, nameSource: named ? 'user' : undefined, prompt, cwd: process.cwd(), kind: 'background', startedAt: Date.now(), pid: 999999999, log: [`Started on: ${prompt}`] }, prompt));
+  console.log(`backgrounded · ${nid}`);
 } else if (cmd === 'stop') { const a = load(id); if (a) save({ ...a, state: 'stopped', status: undefined, pid: undefined }); }
 else if (cmd === 'rm') {
   if (state.refuse && !more.includes('--discard-unpushed')) fail(state.refuse);

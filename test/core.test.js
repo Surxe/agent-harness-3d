@@ -31,7 +31,7 @@ test('a worker in a git project gets its own tree and does not inherit the hirin
   const w = await hire({ project: repo, prompt: '--looks-like-a-flag' }); delete process.env.CLAUDE_CODE_SESSION_ID;
   const [c] = calls();
   assert.equal(c.args[c.args.indexOf('--worktree') + 1], w.name); assert.deepEqual(c.args.slice(-2), ['--', '--looks-like-a-flag']);
-  assert.equal(c.cwd, repo); assert.equal(c.session, null);
+  assert.equal(c.cwd, repo); assert.equal(c.session, null); assert.ok(!c.args.includes('--name'), 'it would replace the title Claude writes');
 });
 test('hiring from inside a tree uses the main checkout', async () => {
   git('worktree', 'add', '-q', path.join(repo, 'wt')); assert.equal((await hire({ project: path.join(repo, 'wt') })).project, repo);
@@ -129,6 +129,17 @@ test('without a config the default is this repo, and a broken one says where it 
   assert.ok(fs.existsSync(path.join(await defaultProject(), '.git')));
   configure('{ nope'); await assert.rejects(defaultProject(), /config\.json is not valid JSON/);
   configure('{"project":"/no/such/place"}'); await assert.rejects(defaultProject(), /does not exist/);
+});
+
+const job = (id, data) => { const at = path.join(process.env.CLAUDE_CONFIG_DIR, 'jobs', id); fs.mkdirSync(at, { recursive: true }); fs.writeFileSync(path.join(at, 'state.json'), JSON.stringify(data)); };
+test('a worker has Claude\'s title and its own short name', async () => {
+  await hire({ project: repo }); const title = async () => (await list())[0].title; assert.equal(await title(), null);
+  job('aaaaaaaa', { name: 'Fix the build', nameSource: 'auto' }); assert.equal(await title(), 'Fix the build'); assert.equal((await list())[0].name, 'boris'); assert.match(office(['list']), /boris +Fix the build: No prompt yet/);
+  job('aaaaaaaa', { name: 'boris', nameSource: 'user' }); assert.equal(await title(), null, 'an older office named the session itself');
+});
+test('a fired worker keeps its title, though Claude forgets it', async () => {
+  await hire({ project: repo }); job('aaaaaaaa', { name: 'Fix the build', nameSource: 'auto' }); set({ refuse: 'kept: uncommitted changes' }); await fire('aaaaaaaa'); fs.rmSync(process.env.CLAUDE_CONFIG_DIR, { recursive: true });
+  assert.equal((await list())[0].title, 'Fix the build'); await trim(); assert.equal((await list())[0].title, 'Fix the build'); set({}); await trim(); assert.equal(ledger.read().get('aaaaaaaa').title, 'Fix the build');
 });
 
 test('a new worker without a task needs you, even when Claude says it is working', async () => {
