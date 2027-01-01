@@ -22,7 +22,7 @@ before(async () => {
   for (const s of [dev.stdout, dev.stderr]) s.on('data', d => { out += d; });
   await until(() => opens() === 1, 'the first start'); const link = out.match(/http:\S+/)[0]; base = new URL(link).origin; cookie = (await fetch(link, { redirect: 'manual' })).headers.get('set-cookie').split(';')[0];
 });
-after(async () => { dev.kill('SIGTERM'); if (dev.exitCode === null) await new Promise(r => dev.once('exit', r)); fs.rmSync(dir, { recursive: true, force: true }); });
+after(async () => { dev.kill('SIGTERM'); if (dev.exitCode === null) await new Promise(r => dev.once('exit', r)); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); });
 
 test('a page change is built without restarting the office', async () => { const was = await build(); edit('src/web/style.css', s => `${s}\n/* new */`); await until(async () => (await build()) !== was, 'the build'); assert.equal(opens(), 1); });
 test('broken server code never replaces the office that works', async () => {
