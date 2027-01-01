@@ -59,10 +59,10 @@ export async function list({ fresh = true } = {}) {
   return book.filter(w => !w.firedAt || w.kept).map(w => {
     const host = hostOf(w), at = host && looks.get(host), s = host ? at?.sessions?.find(x => x.id === w.id) : live.get(w.id), { title, doing, asking, fresh, resting } = claude.activity(w.id);
     // Claude counts a new worker in its own tree as working, even while it sits there without a task.
-    const quiet = s?.state === 'working' && s.status === 'idle', state = quiet && (fresh || resting) ? 'blocked' : s?.state, stopped = quiet && resting && (!fresh || !!w.prompt);
+    const quiet = s?.state === 'working' && s.status === 'idle', state = quiet && (fresh || resting) ? 'blocked' : s?.state, paused = quiet && resting && (!fresh || !!w.prompt);
     return {
       // Workers hired by an older office have their short name as their title.
-      ...w, title: (title === w.name ? null : title) ?? w.title ?? null, doing, asking: stopped ? null : asking, parentName: nameOf(w.parent), cwd: s?.cwd ?? null, startedAt: s?.startedAt ?? null, waitingFor: stopped ? 'Interrupted. Tell it what to do next' : (s?.waitingFor ?? null),
+      ...w, title: (title === w.name ? null : title) ?? w.title ?? null, doing, asking: paused ? null : asking, parentName: nameOf(w.parent), cwd: s?.cwd ?? null, startedAt: s?.startedAt ?? null, waitingFor: paused ? `Waiting for you${doing ? `. Last: ${doing}` : ''}` : (s?.waitingFor ?? null),
       running: s?.pid ? (s.status ?? 'idle') : null, // What its process is doing: busy, waiting or idle.
       status: w.firedAt ? 'fired' : host && (at?.away ?? true) ? 'away' : (STATUS[state] ?? 'missing'),
     };

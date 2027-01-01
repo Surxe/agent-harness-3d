@@ -49,7 +49,7 @@ export function activity(id) {
     const text = v => (typeof v === 'string' && v.trim() ? v.trim().replace(/\s+/g, ' ').slice(0, 300) : null);
     // Until Claude or the user has named a session, its name is a piece of the prompt or its tree, with no source.
     const title = s.nameSource ? text(s.name) : null;
-    // Interrupted, a session still counts as working, but rests with nothing running.
+    // Interrupted, a session still counts as working, and now and then one that simply finished does too. Both rest with nothing running.
     const resting = s.tempo === 'idle' && !s.inFlight?.tasks;
     // Before its first task a session says "starting…", then "(idle — send a prompt to start)". Left alone for 45
     // seconds it says it is stuck on a startup dialog, even when its prompt is simply empty.

@@ -30,7 +30,7 @@ test('a session with no task yet has nothing to say', () => { for (const detail 
 test('a missing, broken or changed file is not an error', () => {
   assert.deepEqual(activity('bbbbbbbb'), none); for (const bad of ['{"deta', 'null', '[]', { detail: { new: 'shape' }, needs: 7 }, { detail: null }]) assert.deepEqual(put(bad), none);
 });
-test('one that rests in the middle of its work was interrupted, unless it left something running', () => {
+test('one that rests in the middle of its work is waiting for you, unless it left something running', () => {
   assert.ok(put({ detail: 'x', tempo: 'idle' }).resting); assert.ok(put({ detail: 'x', tempo: 'idle', inFlight: { tasks: 0 } }).resting); assert.ok(!put({ detail: 'x', tempo: 'idle', inFlight: { tasks: 1 } }).resting); assert.ok(!put({ detail: 'x', tempo: 'active' }).resting);
 });
 test('a title counts only once Claude or the user has given one', () => {
