@@ -5,7 +5,10 @@ import os from 'node:os';
 import path from 'node:path';
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'office-e2e-')), shots = process.env.OFFICE_E2E_SHOTS;
 process.env.OFFICE_STATE_DIR = path.join(tmp, 'state'); process.env.OFFICE_PROJECT = process.env.OFFICE_E2E_PROJECT ?? process.cwd();
-const { launch } = await import('../page/office.js'); const { serve } = await import('../../src/server/index.js'); const core = await import('../../src/core/workers.js'), claude = await import('../../src/core/claude.js'); const { homeTree } = await import('../../src/core/trees.js');
+// Nothing here may touch real trees or the real trash. Moving needs the same disk, so this sits next to the repos.
+const { resolveProject } = await import('../../src/core/projects.js'), near = fs.mkdtempSync(path.join(path.dirname((await resolveProject(process.env.OFFICE_PROJECT)).path), '.office-e2e-'));
+process.env.OFFICE_TRASH_DIR = path.join(near, 'trash'); process.env.OFFICE_CONFIG = path.join(tmp, 'config.json'); fs.writeFileSync(process.env.OFFICE_CONFIG, '{"sweep":false}');
+const { launch } = await import('../page/office.js'); const { serve } = await import('../../src/server/index.js'); const core = await import('../../src/core/workers.js'), claude = await import('../../src/core/claude.js'); const { homeTree } = await import('../../src/core/trees.js'), { survey, sweep } = await import('../../src/core/sweep.js'), { contents } = await import('../../src/core/trash.js');
 
 let failed = 0; const t0 = Date.now(), hired = [];
 const ok = (name, pass, extra = '') => { if (!pass) failed++; console.log(`${pass ? 'PASS' : 'FAIL'}  ${name}${extra ? `  (${extra})` : ''}`); return pass; };
@@ -21,7 +24,19 @@ const pick = async id => { await page.click(`nav [data-id="${id}"]`); return ope
 const openTerm = async () => { await until(() => page.evaluate(() => office.cur && !office.room.moving)); if (!(await page.evaluate(() => office.typing))) await page.keyboard.press('Enter'); return sees(/\S/); };
 const hire = async (prompt, permissionMode) => { const r = await page.evaluate(b => fetch('/api/hire', { method: 'POST', body: JSON.stringify(b) }).then(x => x.json()), { prompt, permissionMode, model: 'haiku', project: await page.locator('select[name=project]').inputValue() }); if (!r.id) throw new Error(r.error); hired.push(r.id); return r.id; };
 
+// A pull request that was really squash-merged, in a throwaway clone.
+async function sweepsReal() {
+  const run = (cmd, ...a) => execFileSync(cmd, a, { encoding: 'utf8' }).trim(), main = (await resolveProject(process.cwd())).path, clone = path.join(near, 'clone');
+  const [pr] = JSON.parse(run('gh', 'pr', 'list', '--state', 'merged', '--limit', '1', '--json', 'number,headRefName,headRefOid')), g = (...a) => run('git', '-C', clone, ...a);
+  run('git', 'clone', '-q', '--no-hardlinks', main, clone); g('remote', 'set-url', 'origin', run('git', 'remote', 'get-url', 'origin')); g('fetch', '-q', '--prune', 'origin', '+refs/heads/*:refs/remotes/origin/*', `refs/pull/${pr.number}/head`);
+  const tree = path.join(clone, '.claude/worktrees/real'); g('worktree', 'add', '-q', '-b', pr.headRefName, tree, pr.headRefOid); let squashed = false; try { g('merge-base', '--is-ancestor', pr.headRefOid, 'origin/main'); } catch { squashed = true; }
+  const [look] = await survey({ projects: [clone] }); ok('a tree GitHub squash-merged would go', squashed && look.why === null, `#${pr.number}, ${look.why ?? pr.headRefName}`);
+  run('git', '-C', tree, '-c', 'user.name=t', '-c', 'user.email=t@localhost', 'commit', '-q', '--allow-empty', '-m', 'later'); ok('not with a later commit', /not the ones merged/.test((await sweep({ projects: [clone] }))[0].why)); run('git', '-C', tree, 'reset', '-q', '--hard', pr.headRefOid);
+  const [done] = await sweep({ projects: [clone] }); ok('it goes to the trash, and its branch goes', done.gone && !fs.existsSync(tree) && !g('branch', '--list', pr.headRefName) && (await contents()).some(c => c.head === pr.headRefOid), done.why ?? '');
+}
+
 try {
+  await sweepsReal();
   ok('page refuses requests without the token', (await fetch(base)).status === 403);
   ok('hiring refuses other origins', (await page.request.post(`${base}/api/hire`, { data: '{}', headers: { origin: 'http://evil.test' } })).status() === 403);
   await page.goto(office.link); await page.waitForSelector('select[name=project] option', { state: 'attached' });
@@ -91,13 +106,14 @@ try {
 
   if (homes.length) {
     await status(mover, 'done'); const second = path.join(path.dirname(homes[0]), extra), home = homeTree((await core.list()).find(w => w.id === mover));
-    ok('a worker can move to a second tree', fs.existsSync(second) && fs.existsSync(home)); const { kept } = await core.fire(mover);
+    ok('a worker can move to a second tree', fs.existsSync(second) && fs.existsSync(home)); fs.mkdirSync(path.join(second, 'node_modules')); fs.writeFileSync(path.join(second, 'node_modules/kept.txt'), 'x'); const { kept } = await core.fire(mover);
     ok('firing it removes both trees', !kept && !fs.existsSync(second) && !fs.existsSync(home), kept ?? '');
+    ok('its ignored files are in the trash', (await contents()).some(c => c.dir === second && fs.existsSync(path.join(c.entry, 'tree/node_modules/kept.txt')))); ok('Claude has forgotten it', !(await claude.list()).some(s => s.id === mover));
   }
   ok('monitors show real screens nobody has opened', await until(() => page.evaluate(() => office.room.debug.screens.length >= office.workers.length), 15_000));
   await page.keyboard.press('Control+Shift+ArrowUp'); if (shots) { await page.waitForTimeout(500); await page.screenshot({ path: path.join(shots, 'real-room.png') }); }
   await pick(typist); page.once('dialog', d => d.dismiss()); await page.click('#fire'); ok('firing ends the worker', await until(async () => !(await core.list()).some(w => w.id === typist)), await page.textContent('#error'));
 } catch (e) { ok('run completed', false, e.stack.split('\n').slice(0, 3).join(' ')); if (shots) await page.screenshot({ path: path.join(shots, 'failure.png') }).catch(() => {}); console.log((await screen().catch(() => '')).split('\n').filter(Boolean).slice(-14).join('\n')); }
 for (const w of await core.list()) if (hired.includes(w.id)) { const { kept } = await core.fire(w.id); if (kept) ok(`${w.name} was cleaned up`, false, kept); }
-await browser.close(); await office.close(); fs.rmSync(tmp, { recursive: true, force: true });
+await browser.close(); await office.close(); for (const d of [tmp, near]) fs.rmSync(d, { recursive: true, force: true });
 console.log(`${failed ? `${failed} failed` : 'All passed'} in ${Math.round((Date.now() - t0) / 1000)}s`); process.exit(failed ? 1 : 0);

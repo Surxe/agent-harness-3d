@@ -24,6 +24,7 @@ Workers also have the `office` command:
 |---|---|
 | `office spawn --base <branch> "<prompt>"` | The new tree starts from that branch, for work that builds on an open pull request |
 | `office spawn - < file` | Takes a long prompt from stdin |
+| `office trim --dry-run` | Which trees would go to the trash |
 | `office context` | How many tokens the session running it has used |
 
 | Key | In the room |
@@ -49,7 +50,8 @@ Workers are hired into this repo unless `~/.config/agent-office/config.json` say
     { "project": "/path/to/start/in", "projectsDir": "/path/to/your/repos" }
 
 `project` is the default in the form and for `office spawn`. Repos in `projectsDir` are listed after it.
-`OFFICE_PROJECT` and `OFFICE_PROJECTS_DIR` override both.
+`OFFICE_PROJECT` and `OFFICE_PROJECTS_DIR` override both. `"trash": "/some/folder"` moves the trash; it must be on the same disk as
+the repos.
 
 ## Restarts
 
@@ -74,16 +76,22 @@ to try one next to your office, run `npm run dev -- --port 4174` in that tree. I
 
 ## Trees
 
-
 Every hire in a git project starts in `.claude/worktrees/<name>`, branched from the default branch on GitHub, or from
 the branch given with `--base`.
 Local commits and uncommitted files are not in it. A folder that is not a git
-repo has nothing to branch, so workers hired there share it and get no tree. There is no cleanup command to run:
+repo has nothing to branch, so workers hired there share it and get no tree.
 
 - Firing a worker removes the tree it was hired into and the one it is in. A tree with unsaved work is kept and
-  shown in the list. If it moved through more than two trees, the ones in between stay.
-- A kept tree is checked every five minutes, and goes once its work is pushed or its pull request is merged.
+  shown in the list. It is checked every five minutes, and goes once its work is pushed or its pull request is merged.
+- Any other tree in a repo's `.claude/worktrees/` goes once its pull request is merged, whoever made it. It stays if it has
+  uncommitted files, newer commits, unpushed commits in a submodule, a lock, or anything running in it. Trees elsewhere are
+  never touched.
+- Removing means moving to `.office-trash` in the projects folder, ignored files included. Each tree is deleted for good
+  after 14 days. To bring a file back, copy it out of there.
 - A worker never leaves by itself, even after its pull request is merged. It stays until you fire it.
+
+`office trim --dry-run` lists what would go in every repo, and why the rest stays. `office trim` does it. To have the office do
+it every hour and after each firing, add `"sweep": true` to its [settings](#machine-settings).
 
 ## Layout
 
@@ -93,6 +101,7 @@ repo has nothing to branch, so workers hired there share it and get no tree. The
 | `src/core/` | Hiring, firing, trimming and the ledger. No dependencies |
 | `src/core/claude.js` | The only file that runs the Claude CLI |
 | `plugin/` | What every worker is given: the `office` command and `/office:hire` |
+| `src/core/trees.js`, `sweep.js`, `trash.js` | Which trees can go, and where they go |
 | `src/core/recover.js` | Brings workers back after a reboot |
 | `src/server/` | The local web server and terminal connections |
 | `src/server/dev.js` | Swaps in new code for `npm run dev` |

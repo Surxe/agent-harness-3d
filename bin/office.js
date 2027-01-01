@@ -3,6 +3,9 @@ import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { contextOf } from '../src/core/context.js';
 import { fire, hire, list } from '../src/core/workers.js';
+import { survey, sweep, sweeps } from '../src/core/sweep.js';
+import { KEEP_DAYS, purge, usage } from '../src/core/trash.js';
+import { configFile } from '../src/core/config.js';
 import { trim } from '../src/core/trim.js';
 import { describe, heading } from '../src/shared/describe.js';
 
@@ -16,7 +19,8 @@ const HELP = `office: run Claude Code sessions as workers
                        how much context the session running this has used
   office list [--json] show workers
   office fire <id>     end a worker; its tree goes too unless it holds unsaved work
-  office trim          retry trees kept from fired workers (serve does this for you)
+  office trim          move trees that are merged and unused to the trash, in every repo
+      --dry-run        only say what would go, and why the rest stays
   office serve [--port 4173]
                        open the browser page
   office dev [--port 4173]
@@ -24,7 +28,14 @@ const HELP = `office: run Claude Code sessions as workers
   office up            start "office dev" in the background if needed, and print its link
   office down          stop it; workers keep going`;
 const { values: o, positionals: [cmd, ...rest] } = parseArgs({ allowPositionals: true, options: {
-  project: { type: 'string' }, model: { type: 'string' }, base: { type: 'string' }, 'permission-mode': { type: 'string' }, window: { type: 'string' }, port: { type: 'string' }, json: { type: 'boolean' }, standby: { type: 'boolean' }, help: { type: 'boolean', short: 'h' } } });
+  project: { type: 'string' }, model: { type: 'string' }, base: { type: 'string' }, 'permission-mode': { type: 'string' }, window: { type: 'string' }, port: { type: 'string' }, json: { type: 'boolean' }, 'dry-run': { type: 'boolean' }, standby: { type: 'boolean' }, help: { type: 'boolean', short: 'h' } } });
+
+async function tidy(dry) {
+  const before = dry ? [] : await trim(), all = await (dry ? survey() : sweep()); if (!dry) await purge();
+  const goes = [...before.map(n => `${n}, fired earlier`), ...all.filter(t => (dry ? !t.why : t.gone)).map(t => `${t.name}  (${t.branch})`)], stays = all.filter(t => !t.gone && t.why), width = Math.max(0, ...stays.map(t => t.name.length)), { root, trees, mb } = await usage();
+  console.log([`${dry ? 'Would go to the trash' : 'Moved to the trash'}:`, ...(goes.length ? goes : ['nothing']).map(l => `  ${l}`), 'Stays:', ...(stays.length ? stays.map(t => `${t.name.padEnd(width)}  ${t.why.split('\n')[0]}`) : ['nothing']).map(l => `  ${l}`),
+    `Trash: ${trees} tree${trees === 1 ? '' : 's'}, ${mb} MB, each deleted after ${KEEP_DAYS} days. ${root}`, `The office ${sweeps() ? 'does this by itself every hour' : `does not do this by itself. To let it, set "sweep": true in ${configFile()}`}`].join('\n'));
+}
 
 try {
   if (o.help || !cmd) console.log(HELP);
@@ -33,7 +44,7 @@ try {
   else if (cmd === 'context') { const window = Number(o.window ?? 1_000_000), used = contextOf(process.env.CLAUDE_CODE_SESSION_ID); console.log(`${used} tokens, ${(100 * used / window).toFixed(1)}% of ${window}`); }
   else if (cmd === 'list') { const all = await list(); console.log(o.json ? JSON.stringify(all, null, 2) : all.map(w => `${w.id}  ${w.status.padEnd(8)} ${w.name.padEnd(9)} ${w.title ? `${heading(w)}: ` : ''}${describe(w).slice(0, 60)}${w.parentName ? `  (hired by ${w.parentName})` : ''}`).join('\n') || 'No workers'); }
   else if (cmd === 'fire') { const r = await fire(rest[0]); console.log(r.kept ? `Session ended. Tree kept:\n${r.kept}` : 'Session ended and tree removed'); }
-  else if (cmd === 'trim') { const gone = await trim(); console.log(gone.length ? `Trimmed ${gone.join(', ')}` : 'Nothing to trim'); }
+  else if (cmd === 'trim') await tidy(o['dry-run']);
   // Loaded only here, so the other commands work in a fresh tree with no node_modules.
   else if (cmd === 'serve') await (await import('../src/server/run.js')).run({ port: Number(o.port ?? 4173), standby: o.standby });
   else if (cmd === 'dev') await (await import('../src/server/dev.js')).dev({ port: Number(o.port ?? 4173) });

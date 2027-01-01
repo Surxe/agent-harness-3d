@@ -9,14 +9,17 @@ import { WebSocketServer } from 'ws';
 import { CLAUDE, cleanEnv } from '../core/claude.js';
 import { listProjects } from '../core/projects.js';
 import { recover, remember } from '../core/recover.js';
+import { read } from '../core/ledger.js';
 import { linkToken } from '../core/saved.js';
+import { sweep, sweeps } from '../core/sweep.js';
+import { purge } from '../core/trash.js';
 import { trim } from '../core/trim.js';
 import { fire, hire, list } from '../core/workers.js';
 import { DIST, buildId } from './dist.js';
 import { Screens } from './screens.js';
 
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css' };
-const POLL_MS = 1500, ALONE_MS = 15_000, TRIM_MS = 5 * 60_000, DRAIN_MS = 30_000, MONTH = 30 * 86_400;
+const POLL_MS = 1500, ALONE_MS = 15_000, TRIM_MS = 5 * 60_000, SWEEP_MS = 60 * 60_000, DRAIN_MS = 30_000, MONTH = 30 * 86_400;
 
 // `standby` is awaited once everything is loaded and before the port is taken, so a new version can wait for the old.
 export async function serve({ port = 4173, log = console.log, standby } = {}) {
@@ -53,7 +56,7 @@ export async function serve({ port = 4173, log = console.log, standby } = {}) {
         const w = await hire({ project: body.project, prompt: body.prompt?.trim(), model: body.model || undefined, permissionMode: body.permissionMode || undefined });
         await refresh(); return send(200, JSON.stringify(w));
       }
-      if (url.pathname === '/api/fire') { const r = await fire(body.id); await refresh(); return send(200, JSON.stringify(r)); }
+      if (url.pathname === '/api/fire') { const project = read().get(body.id)?.project, r = await fire(body.id); await refresh(); clean([project]); return send(200, JSON.stringify(r)); }
       send(404, '{}');
     } catch (e) { send(e.untrusted ? 409 : 500, JSON.stringify({ error: e.message, untrusted: !!e.untrusted })); }
   });
@@ -64,8 +67,16 @@ export async function serve({ port = 4173, log = console.log, standby } = {}) {
   let polling = false, polled = 0, recovered = false; // Until then, the last office's record of who was running is still needed.
   // With no page open it still looks now and then, so it knows who was working if the computer goes down.
   const look = async () => { if (polling || (!watchers.size && Date.now() - polled < ALONE_MS)) return; polling = true; polled = Date.now(); try { await refresh(); } catch (e) { log(`Could not read sessions: ${e.message}`); } polling = false; };
-  let sweeping; const sweep = () => (sweeping = clean());
-  const clean = async () => { try { const gone = await trim(); if (gone.length) { log(`Trimmed: ${gone.join(', ')}`); await refresh(); } } catch (e) { log(`Trim failed: ${e.message}`); } };
+  // One at a time. Every five minutes it retries the trees of fired workers; stray trees in all repos are looked for once
+  // an hour, and in the repo of a worker that was just fired.
+  let cleaning = Promise.resolve(), swept = 0;
+  const clean = projects => (cleaning = cleaning.then(async () => {
+    try {
+      const gone = await trim(); await purge();
+      if (sweeps() && (projects || Date.now() - swept >= SWEEP_MS)) { if (!projects) swept = Date.now(); gone.push(...(await sweep({ projects })).filter(t => t.gone).map(t => t.name)); }
+      if (gone.length) { log(`Trimmed: ${gone.join(', ')}`); await refresh(); }
+    } catch (e) { log(`Trim failed: ${e.message}`); }
+  }));
 
   const wss = new WebSocketServer({ noServer: true, maxPayload: 1 << 20 });
   server.on('upgrade', (req, socket, head) => {
@@ -97,14 +108,14 @@ export async function serve({ port = 4173, log = console.log, standby } = {}) {
   try { const back = await recover(log); if (back.length) log(`Brought back after a restart: ${back.join(', ')}`); } catch (e) { log(`Could not check for lost workers: ${e.message}`); }
   recovered = true; polled = 0; await look();
   await new Promise((ok, bad) => server.once('error', bad).listen(port, '127.0.0.1', ok));
-  const poll = setInterval(look, POLL_MS), trimmer = setInterval(sweep, TRIM_MS); sweep();
+  const poll = setInterval(look, POLL_MS), trimmer = setInterval(() => clean(), TRIM_MS); clean();
   const link = `http://127.0.0.1:${server.address().port}/?token=${token}`; log(`Office open: ${link}`);
   // Lets go of the port and the pages at once, but finishes a hire or a firing that is under way.
   async function close() {
     clearInterval(poll); clearInterval(trimmer); screens.stop();
     const done = new Promise(ok => server.close(ok)), idle = setInterval(() => server.closeIdleConnections(), 50), force = setTimeout(() => server.closeAllConnections(), DRAIN_MS);
     for (const c of wss.clients) { c.close(1012, 'Office restarting'); setTimeout(() => c.terminate(), 200); }
-    await done; clearInterval(idle); clearTimeout(force); await sweeping;
+    await done; clearInterval(idle); clearTimeout(force); await cleaning;
   }
   return { link, close, setProblem: text => { problem = text; publish(); } };
 }

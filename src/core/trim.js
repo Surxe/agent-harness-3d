@@ -1,4 +1,4 @@
-// Retries trees that were kept when their worker was fired. A worker only ever leaves when someone fires it.
+// Retries the trees and sessions that were kept when their worker was fired. A worker only ever leaves when someone fires it.
 import * as ledger from './ledger.js';
 import { list, release } from './workers.js';
 

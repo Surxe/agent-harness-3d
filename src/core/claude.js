@@ -35,9 +35,10 @@ export function run(args, { cwd, timeout = 60_000, env = cleanEnv() } = {}) {
 
 // Claude's own title for a session, its line about what the session is doing, and what it wants from you. `claude agents`
 // does not pass these on, or in the title's case does not say that it is only a stand-in, so they come from its state file. That file is not a promised format: without it the office only says less.
+const stateOf = id => JSON.parse(fs.readFileSync(path.join(process.env.CLAUDE_CONFIG_DIR ?? path.join(os.homedir(), '.claude'), 'jobs', id, 'state.json'), 'utf8'));
 export function activity(id) {
   try {
-    const s = JSON.parse(fs.readFileSync(path.join(process.env.CLAUDE_CONFIG_DIR ?? path.join(os.homedir(), '.claude'), 'jobs', id, 'state.json'), 'utf8'));
+    const s = stateOf(id);
     const text = v => (typeof v === 'string' && v.trim() ? v.trim().replace(/\s+/g, ' ').slice(0, 300) : null);
     // Until Claude or the user has named a session, its name is a piece of the prompt or its tree, with no source.
     const title = s.nameSource ? text(s.name) : null;
@@ -46,6 +47,9 @@ export function activity(id) {
     return /^(\(idle\b|starting…$|stuck on a startup dialog$)/.test(s.detail ?? '') ? { title, doing: null, asking: null, fresh: true } : { title, doing: text(s.detail), asking: text(s.needs), fresh: false };
   } catch { return { title: null, doing: null, asking: null, fresh: false }; }
 }
+
+// The tree a session works in now. Once it has stopped, `claude agents` only knows the folder it was started from.
+export function treeOf(id, session) { let s = null; try { s = stateOf(id); } catch { /* Use what `claude agents` says. */ } return (typeof s?.worktreePath === 'string' ? s.worktreePath : session?.cwd) ?? null; }
 
 export const list = async () => JSON.parse(await run(['agents', '--json', '--all']));
 // `claude stop` returns before the process is gone, and a live process still locks its tree.
@@ -60,7 +64,7 @@ export const logs = id => run(['logs', id]);
 export const wake = id => run(['respawn', id], { env: workerEnv() });
 // Continues a dead session under the same id, with the options it was hired with.
 export const carryOn = ({ sessionId, cwd }, prompt) => run(['--bg', '--resume', sessionId, '--', prompt], { cwd, env: workerEnv() });
-export const remove = (id, extra = []) => run(['rm', id, ...extra]);
+export const remove = id => run(['rm', id]);
 
 // Never pass --name: it replaces the title Claude would write, for good and everywhere. `tree` is the name of its tree.
 export async function startBackground({ cwd, tree, model, permissionMode, prompt }) {
