@@ -2,11 +2,11 @@
 * { box-sizing: border-box }
 [hidden] { display: none !important }
 body { margin: 0; height: 100vh; display: grid; grid-template-columns: 280px 1fr; background: #101014; color: #f2efe9; font: 14px/1.4 "Noto Sans", "DejaVu Sans", sans-serif }
-button, select, textarea { font: inherit; color: inherit; background: #26272f; border: 1px solid #3b3d48; border-radius: 6px; padding: 6px 10px }
+button, select, textarea, input[type=search] { font: inherit; color: inherit; background: #26272f; border: 1px solid #3b3d48; border-radius: 6px; padding: 6px 10px }
 button { cursor: pointer } button:hover { background: #32343f } button:disabled { opacity: .55; cursor: default }
 :focus-visible { outline: 2px solid #6cb2ff; outline-offset: 1px }
 aside { display: flex; flex-direction: column; min-height: 0; background: #1a1b21; padding: 8px; gap: 8px }
-form#hire { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px }
+form#hire { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 6px }
 #error { grid-column: 1 / -1; margin: 0; color: #ff9d9d; white-space: pre-wrap; overflow-wrap: anywhere } #error:empty { display: none }
 #notice { margin: 0; padding: 8px 10px; border-radius: 6px; background: #4a3a14; color: #ffe2a8; font-size: 13px; overflow-wrap: anywhere }
 #unfinished:empty { display: none } #unfinished { max-height: 40vh; overflow: auto } #unfinished section { padding: 8px 10px; border-radius: 6px; background: #4a3a14; color: #ffe2a8; font-size: 13px; overflow-wrap: anywhere } #unfinished section + section { margin-top: 6px }
@@ -29,3 +29,8 @@ main { display: flex; flex-direction: column; min-width: 0; min-height: 0 }
 .pane { position: absolute; inset: 10px } #empty { position: absolute; inset: 20% 0 auto; margin: auto; width: fit-content; background: #1a1b21; padding: 12px 18px; border-radius: 8px; z-index: 1 }
 @media (prefers-reduced-motion: reduce) { #terms { transition: none } }
 dialog { background: #26272f; color: inherit; border: 1px solid #3b3d48; border-radius: 10px } dialog::backdrop { background: #0009 } dialog button { margin-right: 8px } .danger { background: #a93636 }
+#todos { width: min(720px, 92vw); padding: 16px } #todos form { display: grid; gap: 10px } #todos h1 { margin: 0; font-size: 16px } #todos textarea { resize: vertical } #todos button { margin: 0 }
+#todo-list { height: 46vh; overflow: auto; border: 1px solid #3b3d48; border-radius: 6px; background: #1a1b21 } #todo-list p { margin: 12px; color: #bab6ae; overflow-wrap: anywhere } #todo-list p.bad { color: #ff9d9d }
+#todo-list label { display: flex; gap: 10px; align-items: baseline; padding: 6px 10px; cursor: pointer } #todo-list label:hover { background: #26272f } #todo-list label:has(:checked) { background: #2b3b52 }
+#todo-list span { flex: 1; min-width: 0; overflow-wrap: anywhere } #todo-list small { display: block; color: #bab6ae; font-size: 12px } #todo-list em { font-style: normal; color: #ffd479 } #todo-list code { font: 12px "DejaVu Sans Mono", monospace; color: #bab6ae }
+#todos .row { display: flex; gap: 8px } #todos select { flex: 1; min-width: 0 } #todos .go { background: #2f6fb8; border-color: #4a8bd6 }

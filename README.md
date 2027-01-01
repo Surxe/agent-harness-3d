@@ -17,6 +17,8 @@ short name belongs to the office: it is also the name of the worker's tree. Unti
 Pick a project and press Hire, then tell the worker what to do in its terminal. To hire one with a task already
 set, or on another model, use a shell: `node bin/office.js spawn "<prompt>"`.
 
+To start from [todos](#todos), press Todos (or T), tick one or more, and press Hire.
+
 Every worker can hire too, in any project: type `/office:hire <task>`. Claude is not told about it until you type it.
 Workers also have the `office` command:
 
@@ -24,6 +26,7 @@ Workers also have the `office` command:
 |---|---|
 | `office spawn --base <branch> "<prompt>"` | The new tree starts from that branch, for work that builds on an open pull request |
 | `office spawn - < file` | Takes a long prompt from stdin |
+| `office spawn --todo t-0279` | Starts from an open todo. Repeat it for more, and add a prompt if you like |
 | `office trim --dry-run` | Which trees would go to the trash |
 | `office merged` | Finish up after merged pull requests. See [After a merge](#after-a-merge) |
 | `office context` | How many tokens the session running it has used |
@@ -34,7 +37,7 @@ Workers also have the `office` command:
 | N | Next worker waiting for you |
 | O | See the whole room |
 | Enter | Open the worker's terminal |
-| H, F | Hire, fire |
+| H, T, F | Hire, hire from todos, fire |
 | M | Motion: smooth, fast or instant |
 | ? | Show or hide the keys, bottom left |
 
@@ -111,6 +114,14 @@ Without a `todo` or `syncBox` command that step is skipped. Steps 2 and 3 are on
 including every `STOP:` line of the sync, stays at the top of the page until it works or you dismiss it. It is tried again
 every hour, or when you press Try again. `office merged` does all this now, with or without `"merged": true`.
 
+## Todos
+
+Set `"todo": "/path/to/todo"` in the [settings](#machine-settings), the same command that closes them [after a merge](#after-a-merge).
+The office runs `<todo> list` for the table of open ones and `<todo> show <id>` for one as JSON, and never changes them here.
+
+The worker's first prompt is what you typed plus the full text of each todo. It is told to put `Closes-todo: <id>` in its pull request
+only once it knows the pull request completes that todo. Starting from a todo does not link or close it by itself.
+
 ## Layout
 
 | Path | What it holds |
@@ -121,6 +132,7 @@ every hour, or when you press Try again. `office merged` does all this now, with
 | `plugin/` | What every worker is given: the `office` command and `/office:hire` |
 | `src/core/trees.js`, `sweep.js`, `trash.js` | Which trees can go, and where they go |
 | `src/core/after.js`, `checkout.js` | What follows a merge |
+| `src/core/todos.js` | Reads todos and writes them into a worker's prompt |
 | `src/core/recover.js` | Brings workers back after a reboot |
 | `src/server/` | The local web server and terminal connections |
 | `src/server/dev.js` | Swaps in new code for `npm run dev` |
