@@ -123,7 +123,7 @@ export function createRoom(parent, { onPick, onArrive }) {
   gl.setAnimationLoop(now => {
     // With a terminal in front there is little to see, so save the GPU.
     if (busy && !trip && now - skipped < 100) return; skipped = now;
-    const dt = Math.min(0.1, (now - last) / 1000), t = now / 1000; last = now; frames++;
+    const passed = Math.min(1, (now - last) / 1000), dt = Math.min(0.1, passed), t = now / 1000; last = now; frames++;
     step(dt); if (Math.abs(wall - wallTo) > 0.01) build(speed === 'instant' ? wallTo : wall + (wallTo - wall) * (1 - Math.exp(-dt * 6)));
     if (end !== endTo) { const x = end + (endTo - end) * (1 - Math.exp(-dt * 6)); buildFar(speed === 'instant' || Math.abs(endTo - x) < 0.01 ? endTo : x); }
     const still = SPEEDS[speed] === 0 || busy || overview; drift.lerp(still ? new THREE.Vector2() : mouse, 1 - Math.exp(-dt * 6));
@@ -134,7 +134,7 @@ export function createRoom(parent, { onPick, onArrive }) {
       // Signs turn to face you from above, where the monitors cannot be read.
       if (overview) { d.plate.quaternion.copy(d.g.quaternion).invert().multiply(camera.quaternion); d.plate.scale.setScalar(Math.min(2.3, Math.max(1.5, pose.y / 6))); } else { d.plate.quaternion.identity(); d.plate.scale.setScalar(1); }
     }
-    fly(dt); recoil *= Math.exp(-dt * 9); flash.intensity *= Math.exp(-dt * 22); const gun = guns[held]; for (const g of Object.values(guns)) g.visible = g === gun && !overview && !busy; gun.rotation.set(0.05 + recoil * 0.5, 0.42, 0); gun.position.set(0.3, -0.17 + Math.sin(t * 1.4) * 0.003, -0.62 + recoil * 0.12);
+    fly(passed); recoil *= Math.exp(-dt * 9); flash.intensity *= Math.exp(-dt * 22); const gun = guns[held]; for (const g of Object.values(guns)) g.visible = g === gun && !overview && !busy; gun.rotation.set(0.05 + recoil * 0.5, 0.42, 0); gun.position.set(0.3, -0.17 + Math.sin(t * 1.4) * 0.003, -0.62 + recoil * 0.12);
     for (let i = bits.length - 1; i >= 0; i--) { const b = bits[i]; b.life -= dt; b.v.y -= 7 * dt; b.m.position.addScaledVector(b.v, dt); b.m.rotation.x += 6 * dt; b.m.rotation.y += 8 * dt; b.m.scale.setScalar(Math.max(0.001, b.size * Math.min(1, b.life * 3))); if (b.life <= 0) { scene.remove(b.m); bits.splice(i, 1); } }
     gl.render(scene, camera);
   });
