@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as claude from './claude.js';
 import * as ledger from './ledger.js';
-import { notMerged } from './merged.js';
+import { notMerged, pullRequests } from './merged.js';
 import { git, resolveProject } from './projects.js';
 import { discard } from './trash.js';
 
@@ -25,6 +25,18 @@ export async function addTree(project, name, base) {
 export async function dropTree(project, name) {
   await git(project, 'worktree', 'remove', path.join(folder(project), name)).then(() => git(project, 'branch', '-D', `worktree-${name}`)).catch(() => {});
 }
+
+// Puts back a tree that went when its worker was fired, on the branch it had, for as long as GitHub has that and it is not merged. Returns whether it did.
+export async function reopenTree({ repo, dir, branch }, lookup = pullRequests) {
+  if (!branch || fs.existsSync(dir)) return false;
+  try {
+    await git(repo, 'fetch', '--quiet', 'origin', branch);
+    const prs = await lookup(repo, branch).catch(() => []); if (prs.some(p => p.state === 'MERGED') && !prs.some(p => p.state === 'OPEN')) return false;
+    await git(repo, 'worktree', 'add', '--quiet', dir, branch); return true;
+  } catch { return false; } // Gone from GitHub, or another tree has it.
+}
+// Undoes that, or a tree Claude just made. Its branch stays. Git keeps a tree with anything in it.
+export async function closeTree(repo, dir) { await git(repo, 'worktree', 'unlock', dir).catch(() => {}); await git(repo, 'worktree', 'remove', dir).catch(() => {}); }
 
 // Trees anywhere else were made on purpose, so they are never even looked at.
 export async function treesIn(repo) {
