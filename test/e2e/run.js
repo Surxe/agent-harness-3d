@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { gunsReal } from './guns.js';
 import { serverConfig, serverReal } from './server.js';
 import { todosReal } from './todos.js';
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'office-e2e-')), shots = process.env.OFFICE_E2E_SHOTS;
@@ -36,6 +37,12 @@ async function sweepsReal() {
   run('git', '-C', tree, '-c', 'user.name=t', '-c', 'user.email=t@localhost', 'commit', '-q', '--allow-empty', '-m', 'later'); ok('not with a later commit', /not the ones merged/.test((await sweep({ projects: [clone] }))[0].why)); run('git', '-C', tree, 'reset', '-q', '--hard', pr.headRefOid);
   const [done] = await sweep({ projects: [clone] }); ok('it goes to the trash, and its branch goes', done.gone && !fs.existsSync(tree) && !g('branch', '--list', pr.headRefName) && (await contents()).some(c => c.head === pr.headRefOid), done.why ?? '');
   const main = await defaultBranch(clone), now = g('rev-parse', 'HEAD'); g('reset', '-q', '--hard', 'HEAD~1'); ok('a checkout is brought up to date from GitHub', main === 'main' && (await update(clone, main)) === 'updated' && g('rev-parse', 'HEAD') === now);
+}
+
+// On a page of its own, because the other checks move this one about.
+async function here() {
+  const own = await (await browser.newContext()).newPage(); await own.goto(office.link); const name = await gunsReal({ page: own, core, hired, ok, until, where: 'here', run: c => execFileSync('bash', ['-c', c], { encoding: 'utf8' }) });
+  ok('what was discarded is in the trash', (await contents()).some(c => path.basename(c.dir) === name && ['commits.bundle', 'tree/office-e2e-draft.txt'].every(f => fs.existsSync(path.join(c.entry, f))))); await own.context().close();
 }
 
 // A worker "opens" a pull request that was merged long ago: its gh is a stand-in, so nothing is made on GitHub. Then its tree goes from under it.
@@ -81,7 +88,7 @@ try {
   const titles = () => Promise.all([mover, asker, typist].map(async i => (await about(i)).title)); ok('workers hired with a task have titles too', await until(async () => (await titles()).every(Boolean), 15_000), (await titles()).join(', '));
   const kept = (await about(asker)).title, sessionId = (await claude.list()).find(s => s.id === asker).sessionId; await claude.stop(asker); await claude.carryOn({ sessionId, cwd: (await about(asker)).cwd }, 'Reply with only the word: back');
   ok('a worker brought back keeps its title', await until(async () => /back/i.test((await about(asker)).doing ?? '') && (await about(asker)).status === 'done', 25_000) && (await about(asker)).title === kept, kept);
-  await core.fire(blank); if (homes.length) await Promise.all([mergesReal(), todosReal({ tmp, core, hired, ok, until }), serverReal({ office, browser, core, claude, hired, ok, until })]);
+  await core.fire(blank); if (homes.length) await Promise.all([mergesReal(), here(), todosReal({ tmp, core, hired, ok, until }), serverReal({ office, browser, core, claude, hired, ok, until })]);
 
   // Real Claude has to accept a tree made from another branch, and load the plugin that lets workers hire.
   const git = (cwd, ...a) => execFileSync('git', ['-C', cwd, ...a], { encoding: 'utf8' }).trim(), here = git(process.cwd(), 'branch', '--show-current');

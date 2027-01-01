@@ -12,16 +12,20 @@
   <div id="unfinished" role="status"></div>
   <nav id="workers" aria-label="Workers"></nav>
   <footer><details id="help"><summary aria-label="Keys and settings" title="Keys and settings">?</summary>
-    <div class="room-only"><p><kbd>Tab</kbd> next desk <kbd>Shift Tab</kbd> back</p><p><kbd>N</kbd> next waiting <kbd>O</kbd> overview</p><p><kbd>Enter</kbd> terminal <kbd>H</kbd> hire <kbd>T</kbd> todos <kbd>F</kbd> fire</p>
+    <div class="room-only"><p><kbd>Tab</kbd> next desk <kbd>Shift Tab</kbd> back</p><p><kbd>N</kbd> next waiting <kbd>O</kbd> overview</p><p><kbd>Enter</kbd> terminal <kbd>H</kbd> hire <kbd>T</kbd> todos <kbd>F</kbd> shoot</p><p><kbd>1</kbd> dart: interrupt <kbd>2</kbd> pistol: fire</p><p><kbd>3</kbd> shotgun: fire and discard its trees</p>
       <label><kbd>M</kbd> motion <select id="motion"><option>smooth</option><option>fast</option><option>instant</option></select></label></div>
     <div><p>In a terminal: <kbd>Ctrl Shift ←/→</kbd> swap</p><p><kbd>Ctrl Shift ↓</kbd> next waiting <span class="room-only"><kbd>Ctrl Shift ↑</kbd> close</span></p></div>
   </details></footer>
 </aside>
 <main>
-  <header id="bar"><div><b></b><small></small></div><div><button id="toggle" class="room-only" hidden>Open terminal</button> <button id="fire" hidden>Fire</button></div></header>
+  <header id="bar"><div><b></b><small></small></div><div><button id="toggle" class="room-only" hidden>Open terminal</button> <span id="guns" role="group" aria-label="Gun" hidden></span> <button id="fire" hidden>Fire</button></div></header>
   <div id="stage"><div id="room"></div><p id="empty">Hire a worker to get started.</p><section id="terms" aria-label="Terminal" inert></section></div>
 </main>
 <dialog id="ask"><form method="dialog"><p></p><button value="no">Cancel</button><button value="yes" class="danger">Fire</button></form></dialog>
+<dialog id="losses" aria-labelledby="losses-title"><form method="dialog">
+  <h1 id="losses-title"></h1><div id="loss-list" tabindex="0" aria-label="What will be lost"></div><p id="loss-note"></p>
+  <div class="row"><button type="button" value="no">Cancel</button><button class="danger" disabled>Fire and discard</button></div>
+</form></dialog>
 <dialog id="todos" aria-labelledby="todos-title"><form method="dialog">
   <h1 id="todos-title">Start from todos</h1>
   <input name="find" type="search" placeholder="Find a todo" aria-label="Find a todo" autocomplete="off">

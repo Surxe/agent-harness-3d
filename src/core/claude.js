@@ -49,10 +49,12 @@ export function activity(id) {
     const text = v => (typeof v === 'string' && v.trim() ? v.trim().replace(/\s+/g, ' ').slice(0, 300) : null);
     // Until Claude or the user has named a session, its name is a piece of the prompt or its tree, with no source.
     const title = s.nameSource ? text(s.name) : null;
+    // Interrupted, a session still counts as working, but rests with nothing running.
+    const resting = s.tempo === 'idle' && !s.inFlight?.tasks;
     // Before its first task a session says "starting…", then "(idle — send a prompt to start)". Left alone for 45
     // seconds it says it is stuck on a startup dialog, even when its prompt is simply empty.
-    return /^(\(idle\b|starting…$|stuck on a startup dialog$)/.test(s.detail ?? '') ? { title, doing: null, asking: null, fresh: true } : { title, doing: text(s.detail), asking: text(s.needs), fresh: false };
-  } catch { return { title: null, doing: null, asking: null, fresh: false }; }
+    return /^(\(idle\b|starting…$|stuck on a startup dialog$)/.test(s.detail ?? '') ? { title, doing: null, asking: null, fresh: true, resting } : { title, doing: text(s.detail), asking: text(s.needs), fresh: false, resting };
+  } catch { return { title: null, doing: null, asking: null, fresh: false, resting: false }; }
 }
 
 // The tree a session works in now. Once it has stopped, `claude agents` only knows the folder it was started from.

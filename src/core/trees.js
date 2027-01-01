@@ -69,20 +69,40 @@ async function submoduleWork(dir) {
   return false;
 }
 
+// Commits that go with a tree: not pushed, and on no other branch here.
+const ownCommits = t => ['HEAD', '--not', '--remotes', ...(t.branch ? [`--exclude=${t.branch}`] : []), '--branches'];
+const lines = text => text.split('\n').filter(Boolean);
+
+// What the shotgun would throw away, per tree. `stays` says why one would not go even then.
+const SHOWN = 200;
+export async function lossesIn(dirs, { lookup, leaving }) {
+  const out = [], few = all => ({ count: all.length, some: all.slice(0, SHOWN) });
+  for (const dir of dirs) {
+    const t = await treeAt(dir); if (!t) continue;
+    // The branch line comes first, so that trimming does not eat the space a status line can begin with.
+    const files = lines(await git(dir, '-c', 'core.quotePath=false', 'status', '--porcelain', '--branch', '--untracked-files=normal', '--ignore-submodules=none')).slice(1);
+    const commits = lines(await git(dir, 'log', '--format=%h %s', ...ownCommits(t))), merged = commits.length && !(await notMerged(t, lookup).catch(() => 'unknown'));
+    out.push({ dir, branch: t.branch, files: few(files), commits: few(merged ? [] : commits), submodule: await submoduleWork(dir), stays: await whyKept(t, { leaving, discard: true }) });
+  }
+  return out;
+}
+
 // Why a tree has to stay, or null if nothing would be lost. Ignored files do not count: they survive in the trash.
 // `leaving` is the worker being fired: its work only has to be pushed, and what it left running does not matter.
-export async function whyKept(t, { lookup, leaving = null } = {}) {
+// With `discard` its work does not count either. Whoever else uses the tree still does.
+export async function whyKept(t, { lookup, leaving = null, discard = false } = {}) {
   t.seated = null;
   try {
     if ((await treesIn(t.repo)).some(o => o.dir !== t.dir && within(o.dir, t.dir))) return 'another tree is inside it';
     if (within(HERE, t.dir)) return 'this office runs from it';
-    const pid = lockPid(t), inside = (await claude.list()).filter(s => s.id !== leaving && s.pid && within(s.cwd, t.dir)), staff = ledger.read();
+    const pid = lockPid(t), sessions = await claude.list(), own = leaving && sessions.find(s => s.id === leaving)?.pid, inside = sessions.filter(s => s.id !== leaving && s.pid && within(s.cwd, t.dir)), staff = ledger.read();
     // One of the office's own workers sitting in it is no obstacle once it is done: `vacate` moves it out.
     const sitter = !leaving && inside.length === 1 && staff.has(inside[0].id) && !staff.get(inside[0].id).firedAt && (!pid || !claude.alive(pid) || pid === inside[0].pid) ? inside[0] : null;
-    if (t.lock !== null && !(pid && (sitter || !claude.alive(pid)))) return pid ? 'a session is running in it' : `locked${t.lock && `: ${t.lock}`}`;
+    if (t.lock !== null && !(pid && (sitter || pid === own || !claude.alive(pid)))) return pid ? 'a session is running in it' : `locked${t.lock && `: ${t.lock}`}`;
     if (inside.length && !sitter) return 'another session is using it';
     const taken = sitter && busy(sitter); if (taken) return taken;
     const other = !leaving && processIn(t.dir, sitter?.pid); if (other) return `${other} is running in it`;
+    if (discard) return null;
     if (await git(t.dir, 'status', '--porcelain', '--untracked-files=normal', '--ignore-submodules=none')) return 'uncommitted changes';
     if (await submoduleWork(t.dir)) return 'a submodule has commits that are not pushed';
     if (leaving && !(await git(t.dir, 'rev-list', '-1', 'HEAD', '--not', '--remotes'))) return null;
@@ -105,6 +125,7 @@ export async function removeTree(dir, options) {
   for (let i = 0; options.leaving && i < 100 && lockPid(t) && claude.alive(lockPid(t)); i++) { await new Promise(r => setTimeout(r, 100)); t = (await treeAt(dir)) ?? t; }
   const why = await whyKept(t, options); if (why) return why;
   // A branch whose pull request is still open is only the worker's if Claude or the office made it.
-  const dropBranch = !options.leaving || /^worktree-/.test(t.branch) || !(await notMerged(t, options.lookup).catch(() => 'unknown'));
-  try { await discard(t, { dropBranch }); return null; } catch (e) { return e.message; }
+  const unsaved = options.discard ? { commits: lines(await git(dir, 'rev-list', ...ownCommits(t))).length ? ownCommits(t) : null, modules: await submoduleWork(dir) } : {};
+  const dropBranch = !!unsaved.commits || !options.leaving || /^worktree-/.test(t.branch) || !(await notMerged(t, options.lookup).catch(() => 'unknown'));
+  try { await discard(t, { dropBranch, ...unsaved }); return null; } catch (e) { return e.message; }
 }

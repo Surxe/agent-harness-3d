@@ -1,0 +1,11 @@
+// The dart and the shotgun on a real worker, here or on a server. `run` runs a shell command where the worker is. Everything goes through the page's own addresses.
+export async function gunsReal({ page, core, hired, ok, until, project, run, where }) {
+  const call = (url, body) => page.evaluate(([u, b]) => fetch(u, b && { method: 'POST', body: JSON.stringify(b) }).then(r => r.json()), [url, body]), one = async id => (await core.list()).find(w => w.id === id);
+  const w = await core.hire({ project, model: 'haiku', permissionMode: 'manual', prompt: 'Without tools, write the numbers from 1 to 900 in words, one per line.' }); hired.push(w.id); const tree = `${w.project}/.claude/worktrees/${w.name}`;
+  await until(async () => (await one(w.id)).running === 'busy', 20_000); const before = Date.now(), { error } = await call('/api/interrupt', { id: w.id }), now = await one(w.id);
+  ok(`the dart interrupts a worker ${where} that nobody has open`, !error && now.status === 'needs' && /^Interrupted/.test(now.waitingFor) && now.running === 'idle', error ?? `${now.status}, ${now.running}, ${Date.now() - before} ms`);
+  ok('on a resting one it does nothing', /not doing anything/.test((await call('/api/interrupt', { id: w.id })).error)); await new Promise(r => setTimeout(r, 2000)); ok('and it is still there', (await one(w.id)).running === 'idle');
+  run(`cd '${tree}' && echo draft > office-e2e-draft.txt && git -c user.name=t -c user.email=t@localhost commit -q --allow-empty -m office-e2e-work`);
+  const [l, ...more] = await call(`/api/losses?id=${w.id}`); ok('the shotgun lists what would be lost while it still runs', !more.length && l.dir === tree && l.files.some.join() === '?? office-e2e-draft.txt' && l.commits.count === 1 && /office-e2e-work/.test(l.commits.some[0]) && l.stays === null, JSON.stringify(l).slice(0, 300));
+  const r = await call('/api/fire', { id: w.id, discard: [l.dir] }), left = run(`cd '${w.project}' && git worktree list | grep -F '${tree}'; git branch --list worktree-${w.name}; test -e '${tree}' && echo there; true`).trim(); ok('and then discards it, branch and all', r.kept === null && !left && !(await one(w.id)), r.error ?? r.kept ?? left); return w.name;
+}

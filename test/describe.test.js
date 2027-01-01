@@ -8,7 +8,7 @@ import { describe, heading } from '../src/shared/describe.js';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'office-')); process.env.CLAUDE_CONFIG_DIR = dir;
 const put = text => { fs.mkdirSync(path.join(dir, 'jobs/aaaaaaaa'), { recursive: true }); fs.writeFileSync(path.join(dir, 'jobs/aaaaaaaa/state.json'), typeof text === 'string' ? text : JSON.stringify(text)); return activity('aaaaaaaa'); };
-const none = { title: null, doing: null, asking: null, fresh: false };
+const none = { title: null, doing: null, asking: null, fresh: false, resting: false };
 
 test('what it does now is shown over what it was hired for', () => {
   assert.equal(describe({ status: 'working', running: 'busy', prompt: 'old task', doing: 'fixing tests' }), 'fixing tests');
@@ -24,11 +24,14 @@ test('the question is shown over the kind of question, and only while it waits',
 });
 test('a fired worker says why its tree was kept', () => assert.equal(describe({ status: 'fired', kept: 'unsaved work\nmore', doing: 'x', prompt: '' }), 'unsaved work'));
 test('Claude\'s file is read, on one line and not too long', () => {
-  assert.deepEqual(put({ detail: ' porting\n  overrides ', needs: 'approve it' }), { title: null, doing: 'porting overrides', asking: 'approve it', fresh: false }); assert.equal(put({ detail: 'x'.repeat(999) }).doing.length, 300);
+  assert.deepEqual(put({ detail: ' porting\n  overrides ', needs: 'approve it' }), { title: null, doing: 'porting overrides', asking: 'approve it', fresh: false, resting: false }); assert.equal(put({ detail: 'x'.repeat(999) }).doing.length, 300);
 });
 test('a session with no task yet has nothing to say', () => { for (const detail of ['starting…', '(idle — send a prompt to start)', 'stuck on a startup dialog']) assert.deepEqual(put({ detail, needs: 'send a prompt to start' }), { ...none, fresh: true }); });
 test('a missing, broken or changed file is not an error', () => {
   assert.deepEqual(activity('bbbbbbbb'), none); for (const bad of ['{"deta', 'null', '[]', { detail: { new: 'shape' }, needs: 7 }, { detail: null }]) assert.deepEqual(put(bad), none);
+});
+test('one that rests in the middle of its work was interrupted, unless it left something running', () => {
+  assert.ok(put({ detail: 'x', tempo: 'idle' }).resting); assert.ok(put({ detail: 'x', tempo: 'idle', inFlight: { tasks: 0 } }).resting); assert.ok(!put({ detail: 'x', tempo: 'idle', inFlight: { tasks: 1 } }).resting); assert.ok(!put({ detail: 'x', tempo: 'active' }).resting);
 });
 test('a title counts only once Claude or the user has given one', () => {
   // Real Claude shows a piece of the prompt, or the name of the tree, until it has written a title.

@@ -1,7 +1,7 @@
 // Draws the Bullpen. It is told who works here and where to look, and owns nothing else.
 import * as THREE from 'three';
 import { BACK_Z, GAP, deskPose, farPairsFor, isFar, overviewOf, pairsFor, viewOf } from './desks.js';
-import { animate, ball, box, person, pistol, post } from './figures.js';
+import { animate, ball, box, dart, dartGun, person, pistol, post, shotgun } from './figures.js';
 import { canvasTexture, drawScreen, drawSign } from './monitors.js';
 import { createServerRoom } from './server.js';
 import { SPEEDS, plan } from './travel.js';
@@ -48,7 +48,7 @@ export function createRoom(parent, { onPick, onArrive }) {
   }
   function removeDesk(d) { scene.remove(d.g); for (const m of [d.face, d.plate]) { m.geometry.dispose(); m.material.map.dispose(); m.material.dispose(); } }
 
-  let standing = 0, workers = [], fresh = true; const screens = new Map(), shot = new Set();
+  let standing = 0, workers = [], fresh = true; const screens = new Map(), shot = new Map();
   function sync(list) {
     workers = list.filter(w => w.desk !== null);
     const taken = workers.map(w => w.desk), pairs = pairsFor(taken, standing), farPairs = farPairsFor(taken, standing), away = workers.filter(w => isFar(w.desk));
@@ -61,7 +61,7 @@ export function createRoom(parent, { onPick, onArrive }) {
     for (const d of all()) {
       const w = workers.find(x => x.desk === d.n) ?? null;
       if (d.worker?.id !== w?.id) {
-        if (d.figure) { if (shot.delete(d.worker.id)) burst(d); d.g.remove(d.figure.g); d.figure = null; }
+        if (d.figure) { const by = shot.get(d.worker.id); if (by) burst(d, by); shot.delete(d.worker.id); d.g.remove(d.figure.g); d.figure = null; }
         if (w) { d.figure = person(w.name, { far: isFar(d.n) }); d.figure.g.position.set(SEAT.x, 0, SEAT.z); d.figure.g.traverse(o => { o.userData.desk = d.n; }); d.g.add(d.figure.g); d.drop = fresh ? 0 : 1; }
         d.drawn = '';
       }
@@ -82,15 +82,29 @@ export function createRoom(parent, { onPick, onArrive }) {
   function look(on) { overview = on; travel(on ? above() : viewOf(standing), true); }
   function step(dt) { if (!trip) return; trip.t += dt; Object.assign(pose, trip.p.at(trip.t)); if (trip.t >= trip.p.duration) { trip = null; if (!overview) onArrive(standing); } }
 
-  // ---- pistol
-  const gun = pistol(), flash = new THREE.PointLight('#ffc070', 0, 8), bits = []; let recoil = 0; flash.position.set(0.2, -0.1, -1); camera.add(gun, flash);
+  // ---- guns
+  const guns = { dart: dartGun(), pistol: pistol(), shotgun: shotgun() }, KICK = { dart: 0.35, pistol: 1, shotgun: 1.9 }, darts = []; let held = 'pistol';
+  const flash = new THREE.PointLight('#ffc070', 0, 8), bits = []; let recoil = 0; flash.position.set(0.2, -0.1, -1); camera.add(...Object.values(guns), flash);
   const bitShape = new THREE.BoxGeometry(1, 1, 1);
-  function shoot(id) { shot.add(id); recoil = 1; flash.intensity = 30; }
+  function shoot(id, by) {
+    recoil = KICK[by]; if (by !== 'dart') { shot.set(id, by); flash.intensity = by === 'shotgun' ? 70 : 30; return; }
+    const f = all().find(d => d.worker?.id === id)?.figure; if (!f) return;
+    // It flies to the head and hangs there for a moment.
+    const m = dart(); camera.updateMatrixWorld(); m.position.copy(camera.localToWorld(new THREE.Vector3(0.28, -0.14, -0.9))); scene.add(m); darts.push({ m, f, from: m.position.clone(), t: 0 });
+  }
+  const FLY = 0.28, STUCK = 2.6, aim = new THREE.Vector3();
+  function fly(dt) {
+    for (let i = darts.length - 1; i >= 0; i--) {
+      const d = darts[i], was = d.t; d.t += dt; if (d.t > FLY + STUCK || !d.f.g.parent) { d.m.removeFromParent(); darts.splice(i, 1); continue; }
+      if (d.t < FLY) { d.f.head.getWorldPosition(aim).y += 0.2; d.m.position.lerpVectors(d.from, aim, d.t / FLY); d.m.position.y += Math.sin((d.t / FLY) * Math.PI) * 0.12; d.m.lookAt(d.m.position.clone().multiplyScalar(2).sub(aim)); }
+      else if (was < FLY || d.m.parent === scene) { const side = d.f.head.worldToLocal(d.from.clone()).setY(0).normalize().multiplyScalar(0.2).setY(0.22); d.f.head.add(d.m); d.m.position.copy(side); d.m.rotation.set(0, Math.atan2(side.x, side.z), 0); }
+    }
+  }
   function spare(id) { shot.delete(id); }
-  function burst(d) {
+  function burst(d, by) {
     const at = d.figure.g.localToWorld(new THREE.Vector3(0, 0.9, 0)), away = at.clone().sub(camera.position).setY(0).normalize();
     const mats = [d.figure.shirt, '#f4efe2'].map(color => new THREE.MeshStandardMaterial({ color }));
-    for (let i = 0; i < 46; i++) { const m = new THREE.Mesh(bitShape, mats[i % 3 ? 0 : 1]); m.position.copy(at).add(new THREE.Vector3().randomDirection().multiplyScalar(0.3)); scene.add(m); bits.push({ m, v: new THREE.Vector3().randomDirection().multiplyScalar(2.4).addScaledVector(away, 1.5).setY(1 + Math.random() * 3), life: 1.6, size: 0.05 + Math.random() * 0.09 }); }
+    for (let i = 0; i < (by === 'shotgun' ? 110 : 46); i++) { const m = new THREE.Mesh(bitShape, mats[i % 3 ? 0 : 1]); m.position.copy(at).add(new THREE.Vector3().randomDirection().multiplyScalar(0.3)); scene.add(m); bits.push({ m, v: new THREE.Vector3().randomDirection().multiplyScalar(by === 'shotgun' ? 3.6 : 2.4).addScaledVector(away, by === 'shotgun' ? 3.2 : 1.5).setY(1 + Math.random() * 3), life: 1.6, size: 0.05 + Math.random() * 0.09 }); }
   }
 
   // ---- input
@@ -116,20 +130,20 @@ export function createRoom(parent, { onPick, onArrive }) {
     camera.position.set(pose.x, pose.y, pose.z); camera.rotation.set(pose.pitch + drift.y * 0.05, pose.yaw - drift.x * 0.08, 0, 'YXZ');
     sun.target.position.set(pose.x, 0, BACK_Z / 2); sun.position.set(pose.x - 4, 14, BACK_Z / 2 + 2);
     for (const d of all()) {
-      if (d.figure) { animate(d.figure, shot.has(d.worker.id) ? 'shot' : d.worker.status, t + d.n * 7, dt); d.drop = Math.max(0, d.drop - dt * 2.2); d.figure.g.position.y = d.drop * d.drop * 3; }
+      if (d.figure) { animate(d.figure, shot.has(d.worker.id) ? 'shot' : darts.some(x => x.f === d.figure && x.t > FLY && x.t < FLY + 0.9) ? 'hit' : d.worker.status, t + d.n * 7, dt); d.drop = Math.max(0, d.drop - dt * 2.2); d.figure.g.position.y = d.drop * d.drop * 3; }
       // Signs turn to face you from above, where the monitors cannot be read.
       if (overview) { d.plate.quaternion.copy(d.g.quaternion).invert().multiply(camera.quaternion); d.plate.scale.setScalar(Math.min(2.3, Math.max(1.5, pose.y / 6))); } else { d.plate.quaternion.identity(); d.plate.scale.setScalar(1); }
     }
-    recoil *= Math.exp(-dt * 9); flash.intensity *= Math.exp(-dt * 22); gun.visible = !overview && !busy; gun.rotation.set(0.05 + recoil * 0.5, 0.42, 0); gun.position.set(0.3, -0.17 + Math.sin(t * 1.4) * 0.003, -0.62 + recoil * 0.12);
+    fly(dt); recoil *= Math.exp(-dt * 9); flash.intensity *= Math.exp(-dt * 22); const gun = guns[held]; for (const g of Object.values(guns)) g.visible = g === gun && !overview && !busy; gun.rotation.set(0.05 + recoil * 0.5, 0.42, 0); gun.position.set(0.3, -0.17 + Math.sin(t * 1.4) * 0.003, -0.62 + recoil * 0.12);
     for (let i = bits.length - 1; i >= 0; i--) { const b = bits[i]; b.life -= dt; b.v.y -= 7 * dt; b.m.position.addScaledVector(b.v, dt); b.m.rotation.x += 6 * dt; b.m.rotation.y += 8 * dt; b.m.scale.setScalar(Math.max(0.001, b.size * Math.min(1, b.life * 3))); if (b.life <= 0) { scene.remove(b.m); bits.splice(i, 1); } }
     gl.render(scene, camera);
   });
 
   return {
     sync, setScreen, goTo, look, shoot, spare,
-    set speed(v) { speed = v; }, set busy(v) { busy = v; },
+    set speed(v) { speed = v; }, set busy(v) { busy = v; }, set gun(v) { held = v; },
     get overview() { return overview; }, get standing() { return standing; }, get moving() { return !!trip; },
     // What the headless tests look at.
-    get debug() { return { pose: { ...pose }, desks: near.length, far: { desks: far.length, wall: end, wallTo: endTo, ...there.debug }, seated: all().filter(d => d.figure).map(d => ({ desk: d.n, name: d.worker.name, sign: d.says, far: isFar(d.n) })), where: n => { const p = all().find(d => d.n === n).face.getWorldPosition(new THREE.Vector3()).project(camera); return { x: (p.x + 1) / 2, y: (1 - p.y) / 2 }; }, screens: [...screens.keys()], wall, wallTo, frames, bits: bits.length, calls: gl.info.render.calls }; },
+    get debug() { return { pose: { ...pose }, desks: near.length, far: { desks: far.length, wall: end, wallTo: endTo, ...there.debug }, seated: all().filter(d => d.figure).map(d => ({ desk: d.n, name: d.worker.name, sign: d.says, far: isFar(d.n) })), where: n => { const p = all().find(d => d.n === n).face.getWorldPosition(new THREE.Vector3()).project(camera); return { x: (p.x + 1) / 2, y: (1 - p.y) / 2 }; }, screens: [...screens.keys()], wall, wallTo, frames, bits: bits.length, gun: Object.keys(guns).filter(k => guns[k].visible).join(), darts: darts.map(d => (d.m.parent === scene ? 'flying' : 'stuck')), calls: gl.info.render.calls }; },
   };
 }

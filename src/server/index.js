@@ -6,10 +6,9 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import pty from 'node-pty';
 import { WebSocketServer } from 'ws';
 import { dismiss, unfinished } from '../core/after.js';
-import { CLAUDE, cleanEnv } from '../core/claude.js';
+import { cleanEnv } from '../core/claude.js';
 import { listProjects } from '../core/projects.js';
 import { recover, remember } from '../core/recover.js';
 import { canJoin, prs, read } from '../core/ledger.js';
@@ -19,8 +18,10 @@ import { purge } from '../core/trash.js';
 import { hostOf, hosts as servers, lastLook, locate, look as lookAt, projectsThere, quote, viewer } from '../core/server.js';
 import { openTodos } from '../core/todos.js';
 import { trim } from '../core/trim.js';
-import { fire, hire, list } from '../core/workers.js';
+import { fire, hire, list, losses } from '../core/workers.js';
 import { DIST, buildId } from './dist.js';
+import { interrupt } from './interrupt.js';
+import { joining, openTerminal } from './pty.js';
 import { Screens } from './screens.js';
 
 const OFFICE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../bin/office.js');
@@ -52,6 +53,7 @@ export async function serve({ port = 4173, log = console.log, standby } = {}) {
       if (req.method === 'GET') {
         if (url.pathname === '/build') return send(200, buildId(), 'text/plain');
         if (url.pathname === '/api/todos') return send(200, JSON.stringify(await openTodos()));
+        if (url.pathname === '/api/losses') return send(200, JSON.stringify(await losses(url.searchParams.get('id'))));
         const name = url.pathname === '/' ? 'index.html' : path.basename(url.pathname), full = path.join(DIST, name);
         if (name === 'index.html' && fs.existsSync(full)) return send(200, fs.readFileSync(full, 'utf8').replaceAll('__BUILD__', buildId()), TYPES['.html']);
         return fs.existsSync(full) ? send(200, fs.readFileSync(full), TYPES[path.extname(name)] ?? 'application/octet-stream') : send(404, '{}');
@@ -63,7 +65,8 @@ export async function serve({ port = 4173, log = console.log, standby } = {}) {
         const w = await hire({ project: body.project, prompt: body.prompt?.trim(), todos: body.todos, model: body.model || undefined, permissionMode: body.permissionMode || undefined });
         await refresh(); return send(200, JSON.stringify(w));
       }
-      if (url.pathname === '/api/fire') { const w = read().get(body.id), r = await fire(body.id); await refresh(); if (hostOf(w)) cleanThere(hostOf(w), [w.project]); else clean([w.project]); return send(200, JSON.stringify(r)); }
+      if (url.pathname === '/api/fire') { const w = read().get(body.id), r = await fire(body.id, undefined, Array.isArray(body.discard) ? body.discard : []); await refresh(); if (hostOf(w)) cleanThere(hostOf(w), [w.project]); else clean([w.project]); return send(200, JSON.stringify(r)); }
+      if (url.pathname === '/api/interrupt') { await interrupt(body.id, screens); await refresh(); return send(200, '{}'); }
       if (url.pathname === '/api/merged') { if (body.action === 'dismiss') dismiss(body.repo); else afterMerges('--repo', String(body.repo)); await refresh(); return send(200, '{}'); }
       send(404, '{}');
     } catch (e) { send(e.untrusted ? 409 : 500, JSON.stringify({ error: e.message, untrusted: !!e.untrusted })); }
@@ -127,19 +130,19 @@ export async function serve({ port = 4173, log = console.log, standby } = {}) {
       const url = new URL(req.url, 'http://local'), [, kind, id] = url.pathname.split('/');
       if (kind === 'events') { watchers.add(ws); ws.on('close', () => watchers.delete(ws)); push(ws); for (const [id, s] of screens.latest) ws.send(JSON.stringify({ screen: { id, ...s } })); ws.on('message', m => { const was = ws.hidden; ws.hidden = !!JSON.parse(m).hidden; if (was && !ws.hidden) { push(ws); for (const [id, s] of screens.latest) ws.send(JSON.stringify({ screen: { id, ...s } })); } }); return refresh().catch(() => {}); }
       if (kind === 'attach' && !canJoin(id)) return ws.close(4000, 'This worker is being fired');
-      if (kind === 'attach' && /^[0-9a-f]{8}$/.test(id)) { const host = hostOf(read().get(id)); return terminal(ws, url, ['attach', id], process.cwd(), id, host && viewer(host, `exec claude attach ${id}`)); }
+      if (kind === 'attach' && /^[0-9a-f]{8}$/.test(id)) return terminal(ws, url, joining(id), id);
       // Claude's own trust prompt, answered by the person at the keyboard.
-      if (kind === 'trust' && known(url.searchParams.get('project'))) { const { host, dir } = locate(url.searchParams.get('project')); return terminal(ws, url, [], host ? process.cwd() : dir, null, host && viewer(host, `cd ${quote(dir)} && exec claude`)); }
+      if (kind === 'trust' && known(url.searchParams.get('project'))) { const { host, dir } = locate(url.searchParams.get('project')); return terminal(ws, url, host ? { there: viewer(host, `cd ${quote(dir)} && exec claude`) } : { args: [], cwd: dir }, null); }
       ws.close(4004, 'Unknown terminal');
     });
   });
-  function terminal(ws, url, args, cwd, id, there) {
+  function terminal(ws, url, what, id) {
     const size = (v, d) => Math.min(500, Math.max(2, Number(v) || d));
-    const term = pty.spawn(...(there || [CLAUDE, args]), { name: 'xterm-256color', cwd, env: { ...cleanEnv(), COLORTERM: 'truecolor' }, cols: size(url.searchParams.get('cols'), 100), rows: size(url.searchParams.get('rows'), 30), encoding: null });
+    const term = openTerminal(what, { cols: size(url.searchParams.get('cols'), 100), rows: size(url.searchParams.get('rows'), 30) });
     let open = true; if (id) screens.attached(id, term);
     term.onData(d => { ws.send(d); if (ws.bufferedAmount > 1 << 20) { term.pause(); const t = setInterval(() => { if (ws.bufferedAmount < 1 << 18) { clearInterval(t); if (open) term.resume(); } }, 20); } });
     // ssh itself ends with 255. The worker is still there, so the page tries again.
-    term.onExit(({ exitCode }) => { open = false; ws.close(there && exitCode === 255 ? 4001 : 4000, 'Terminal closed'); });
+    term.onExit(({ exitCode }) => { open = false; ws.close(what.there && exitCode === 255 ? 4001 : 4000, 'Terminal closed'); });
     ws.on('message', m => { if (!open) return; const { d, cols, rows } = JSON.parse(m);
       // The process can be gone a moment before we hear that it ended.
       try { if (d !== undefined) term.write(d); else term.resize(size(cols, 100), size(rows, 30)); } catch (e) { log(`Terminal ${id ?? 'for trust'} has ended: ${e.message}`); } });

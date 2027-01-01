@@ -37,7 +37,9 @@ Workers also have the `office` command:
 | N | Next worker waiting for you |
 | O | See the whole room |
 | Enter | Open the worker's terminal |
-| H, T, F | Hire, hire from todos, fire |
+| H, T | Hire, hire from todos |
+| 1, 2, 3 | Take the dart gun, pistol or shotgun |
+| F | Shoot the worker in front of you |
 | M | Motion: smooth, fast or instant |
 | ? | Show or hide the keys, bottom left |
 
@@ -46,6 +48,22 @@ and Up (close the terminal).
 
 Closing the page or stopping the office does not end any worker. See [Restarts](#restarts). Without 3D graphics, or with `?flat` in the
 address, the page shows the terminal alone.
+
+## The three guns
+
+F and the button at the top right use the gun in your hand. You start with the pistol.
+
+| Gun | What it does |
+|---|---|
+| 1, dart | Interrupts what the worker is doing, like Escape in its terminal. It stays at its desk and waits for you |
+| 2, pistol | Ends the session. [Trees](#trees) with unsaved work are kept. It asks first if the worker is busy |
+| 3, shotgun | Ends the session and discards its trees, unsaved work included. It always lists what will be lost and asks |
+
+The shotgun takes only the trees it listed: the one the worker was hired into and the one it is in. One that another session uses, or that is
+locked on purpose, still stays.
+
+Discarded trees also go to the [trash](#trees) for 14 days. Files are in `tree/` there. To get back commits that were nowhere else, run
+`git fetch <folder in the trash>/commits.bundle HEAD` in the repo. A submodule's own git data is in `modules/`.
 
 ## Machine settings
 
@@ -86,7 +104,7 @@ the branch given with `--base`.
 Local commits and uncommitted files are not in it. A folder that is not a git
 repo has nothing to branch, so workers hired there share it and get no tree.
 
-- Firing a worker removes the tree it was hired into and the one it is in. A tree with unsaved work is kept and
+- Firing a worker with the pistol removes the tree it was hired into and the one it is in. A tree with unsaved work is kept and
   shown in the list. It is checked every five minutes, and goes once its work is pushed or its pull request is merged.
 - Any other tree in a repo's `.claude/worktrees/` goes once its pull request is merged, whoever made it. It stays if it has
   uncommitted files, newer commits, unpushed commits in a submodule, a lock, or anything running in it. Trees elsewhere are
@@ -155,6 +173,7 @@ only once it knows the pull request completes that todo. Starting from a todo do
 | `src/core/todos.js` | Reads todos and writes them into a worker's prompt |
 | `src/core/recover.js` | Brings workers back after a reboot |
 | `src/server/` | The local web server and terminal connections |
+| `src/server/interrupt.js`, `pty.js` | The dart, and opening terminals |
 | `src/server/dev.js` | Swaps in new code for `npm run dev` |
 | `src/room/` | The 3D room. `desks.js` and `travel.js` hold the rules and draw nothing. `server.js` is the server room |
 | `src/web/` | The page around it: list, terminal, keys |
