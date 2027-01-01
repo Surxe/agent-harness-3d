@@ -8,7 +8,7 @@ process.env.OFFICE_STATE_DIR = path.join(tmp, 'state'); process.env.OFFICE_PROJE
 // Nothing here may touch real trees or the real trash. Moving needs the same disk, so this sits next to the repos.
 const { resolveProject } = await import('../../src/core/projects.js'), near = fs.mkdtempSync(path.join(path.dirname((await resolveProject(process.env.OFFICE_PROJECT)).path), '.office-e2e-'));
 process.env.OFFICE_TRASH_DIR = path.join(near, 'trash'); process.env.OFFICE_CONFIG = path.join(tmp, 'config.json'); fs.writeFileSync(process.env.OFFICE_CONFIG, '{"sweep":false}');
-const { launch } = await import('../page/office.js'); const { serve } = await import('../../src/server/index.js'); const core = await import('../../src/core/workers.js'), claude = await import('../../src/core/claude.js'); const { homeTree } = await import('../../src/core/trees.js'), { survey, sweep } = await import('../../src/core/sweep.js'), { contents } = await import('../../src/core/trash.js');
+const { launch } = await import('../page/office.js'); const { serve } = await import('../../src/server/index.js'); const core = await import('../../src/core/workers.js'), claude = await import('../../src/core/claude.js'); const { homeTree, treeAt, vacate, whyKept } = await import('../../src/core/trees.js'), { afterMerges } = await import('../../src/core/after.js'), { defaultBranch, update } = await import('../../src/core/checkout.js'), { survey, sweep } = await import('../../src/core/sweep.js'), { contents } = await import('../../src/core/trash.js');
 
 let failed = 0; const t0 = Date.now(), hired = [];
 const ok = (name, pass, extra = '') => { if (!pass) failed++; console.log(`${pass ? 'PASS' : 'FAIL'}  ${name}${extra ? `  (${extra})` : ''}`); return pass; };
@@ -33,6 +33,21 @@ async function sweepsReal() {
   const [look] = await survey({ projects: [clone] }); ok('a tree GitHub squash-merged would go', squashed && look.why === null, `#${pr.number}, ${look.why ?? pr.headRefName}`);
   run('git', '-C', tree, '-c', 'user.name=t', '-c', 'user.email=t@localhost', 'commit', '-q', '--allow-empty', '-m', 'later'); ok('not with a later commit', /not the ones merged/.test((await sweep({ projects: [clone] }))[0].why)); run('git', '-C', tree, 'reset', '-q', '--hard', pr.headRefOid);
   const [done] = await sweep({ projects: [clone] }); ok('it goes to the trash, and its branch goes', done.gone && !fs.existsSync(tree) && !g('branch', '--list', pr.headRefName) && (await contents()).some(c => c.head === pr.headRefOid), done.why ?? '');
+  const main = await defaultBranch(clone), now = g('rev-parse', 'HEAD'); g('reset', '-q', '--hard', 'HEAD~1'); ok('a checkout is brought up to date from GitHub', main === 'main' && (await update(clone, main)) === 'updated' && g('rev-parse', 'HEAD') === now);
+}
+
+// A worker "opens" a pull request that was merged long ago: its gh is a stand-in, so nothing is made on GitHub. Then its tree goes from under it.
+async function mergesReal() {
+  const bin = path.join(tmp, 'bin'), [pr] = JSON.parse(execFileSync('gh', ['pr', 'list', '--state', 'merged', '--limit', '1', '--json', 'number,url'], { encoding: 'utf8' })); fs.mkdirSync(bin); fs.writeFileSync(path.join(bin, 'gh'), `#!/bin/sh\necho ${pr.url}\n`, { mode: 0o755 });
+  const w = await core.hire({ model: 'haiku', permissionMode: 'manual', prompt: `Use the Bash tool to run exactly: PATH=${bin}:$PATH gh pr create --title test --body test` }); hired.push(w.id); const me = async () => (await core.list()).find(x => x.id === w.id);
+  await status(w.id, 'needs'); await pick(w.id); await sees(/do you want to proceed/i); await page.keyboard.press('Enter'); await status(w.id, 'done');
+  ok('Claude lists the pull request a worker opened', await until(() => claude.pullRequestsOf(w.id).includes(pr.url), 10_000)); await afterMerges(); ok('its merge is noticed on GitHub', (await me()).prs[0]?.mergedAt); ok('the worker is marked as merged', await until(() => page.locator(`nav [data-id="${w.id}"] .merged`).count(), 5000));
+  const tree = await treeAt(homeTree(w)), lookup = async () => [{ number: pr.number, state: 'MERGED', headRefOid: tree?.head }]; if (!tree) return core.fire(w.id);
+  ok('its tree stays while its terminal is open', /open in a terminal/.test(await whyKept(tree, { lookup }))); await page.goto(`${base}/build`); await until(async () => !(await whyKept(tree, { lookup })), 8000);
+  const kept = (await whyKept(tree, { lookup })) ?? (await vacate(tree, { lookup })), { desk, cwd } = await me(); ok('once closed, the tree goes and the worker stays', !kept && !fs.existsSync(tree.dir) && desk !== null && cwd === tree.repo, kept ?? '');
+  // Nothing is written: if it did not make itself a tree, it would be asking to write in the main checkout.
+  await page.goto(office.link); await page.waitForFunction(() => window.office?.cur); await pick(w.id); await sees(/[❯>]/); await page.keyboard.type('Use the Write tool to create note.txt in the current directory with the text hi.'); await page.waitForTimeout(400); await page.keyboard.press('Enter');
+  const asks = await until(async () => { const m = await me(); return m.status === 'needs' && m.asking; }, 45_000); ok('before it changes anything it makes itself a new tree', /\.claude\/worktrees\//.test(asks), asks); const { kept: left } = await core.fire(w.id); ok('and can be fired', !left, left ?? '');
 }
 
 try {
@@ -64,7 +79,7 @@ try {
   const titles = () => Promise.all([mover, asker, typist].map(async i => (await about(i)).title)); ok('workers hired with a task have titles too', await until(async () => (await titles()).every(Boolean), 15_000), (await titles()).join(', '));
   const kept = (await about(asker)).title, sessionId = (await claude.list()).find(s => s.id === asker).sessionId; await claude.stop(asker); await claude.carryOn({ sessionId, cwd: (await about(asker)).cwd }, 'Reply with only the word: back');
   ok('a worker brought back keeps its title', await until(async () => /back/i.test((await about(asker)).doing ?? '') && (await about(asker)).status === 'done', 25_000) && (await about(asker)).title === kept, kept);
-  await core.fire(blank);
+  await core.fire(blank); if (homes.length) await mergesReal();
 
   // Real Claude has to accept a tree made from another branch, and load the plugin that lets workers hire.
   const git = (cwd, ...a) => execFileSync('git', ['-C', cwd, ...a], { encoding: 'utf8' }).trim(), here = git(process.cwd(), 'branch', '--show-current');

@@ -3,7 +3,7 @@ import { neighbour } from '../room/desks.js';
 import { createRoom } from '../room/scene.js';
 import { heading } from '../shared/describe.js';
 import { snapshot } from '../shared/snapshot.js';
-import { drawList } from './list.js';
+import { drawList, el } from './list.js';
 import * as saved from './saved.js';
 import { Pane } from './terminal.js';
 
@@ -150,7 +150,7 @@ function listen() {
   events.onmessage = e => {
     const m = JSON.parse(e.data); if (m.screen) return panes.get(m.screen.id)?.ws ? undefined : room?.setScreen(m.screen.id, m.screen);
     if (m.build !== window.build) reload();
-    problem = m.problem; notice(); if (!m.workers) return;
+    problem = m.problem; notice(); drawUnfinished(m.unfinished ?? [], m.settling); if (!m.workers) return;
     const before = new Map(workers.map(w => [w.id, w])); workers = m.workers;
     for (const w of workers) { const old = before.get(w.id); w.changedAt = old?.status === w.status ? old.changedAt : Date.now(); if (!restored) recall(w); if (w.status === 'working') seen.delete(w.id); }
     if (cur && !(worker(cur)?.desk >= 0)) leave(before.get(cur));
@@ -160,6 +160,15 @@ function listen() {
     draw(); if (!cur && !trust && !before.size && seated().length) select(seated()[0].id);
   };
   events.onclose = () => { offline ??= Date.now(); setTimeout(listen, Date.now() - offline < 10_000 ? 200 : 1500); setTimeout(notice, 800); };
+}
+
+// ---- what a merge left undone
+let undone = '';
+function drawUnfinished(all, settling) {
+  const now = JSON.stringify([all, settling]); if (now === undone) return; undone = now;
+  const act = (repo, action) => post('/api/merged', { repo, action }).catch(e => say(e.message));
+  $('#unfinished').replaceChildren(...all.map(({ repo, prs, lines }) => el('section', {}, el('p', {}, el('b', {}, repo.split('/')[1]), `, after merging ${prs.map(n => `#${n}`).join(', ')}:`), ...lines.map(l => el('p', {}, l)),
+    el('button', { disabled: settling, onclick: e => { e.target.blur(); act(repo, 'retry'); } }, settling ? 'Working on it…' : 'Try again'), el('button', { onclick: e => { e.target.blur(); act(repo, 'dismiss'); } }, 'Dismiss'))));
 }
 
 // ---- restarts. The office can be restarted, or its code changed, while you work in it.

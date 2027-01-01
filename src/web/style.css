@@ -9,6 +9,8 @@ aside { display: flex; flex-direction: column; min-height: 0; background: #1a1b2
 form#hire { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px }
 #error { grid-column: 1 / -1; margin: 0; color: #ff9d9d; white-space: pre-wrap; overflow-wrap: anywhere } #error:empty { display: none }
 #notice { margin: 0; padding: 8px 10px; border-radius: 6px; background: #4a3a14; color: #ffe2a8; font-size: 13px; overflow-wrap: anywhere }
+#unfinished:empty { display: none } #unfinished { max-height: 40vh; overflow: auto } #unfinished section { padding: 8px 10px; border-radius: 6px; background: #4a3a14; color: #ffe2a8; font-size: 13px; overflow-wrap: anywhere } #unfinished section + section { margin-top: 6px }
+#unfinished p { margin: 0 0 6px } #unfinished button { padding: 2px 8px; margin-right: 6px; color: #f2efe9 } nav small.merged { color: #7ee8a8 }
 nav { flex: 1; min-height: 0; overflow: auto } h2 { margin: 12px 4px 4px; font-size: 13px; color: #bab6ae } h2 em { font-style: normal; color: #fff }
 nav button { width: 100%; display: flex; gap: 10px; align-items: center; text-align: left; background: none; border-color: transparent }
 nav button[aria-current] { background: #32343f } nav button > span { flex: 1; min-width: 0 }

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
+import { afterMerges, settles } from '../src/core/after.js';
 import { contextOf } from '../src/core/context.js';
 import { fire, hire, list } from '../src/core/workers.js';
 import { survey, sweep, sweeps } from '../src/core/sweep.js';
@@ -21,6 +22,9 @@ const HELP = `office: run Claude Code sessions as workers
   office fire <id>     end a worker; its tree goes too unless it holds unsaved work
   office trim          move trees that are merged and unused to the trash, in every repo
       --dry-run        only say what would go, and why the rest stays
+  office merged        look for merged pull requests of workers, and do what comes after: close their todos, update the
+                       main checkout, and bring other computers up to date
+      --repo <owner/name>  only this repo, without waiting to retry
   office serve [--port 4173]
                        open the browser page
   office dev [--port 4173]
@@ -28,7 +32,7 @@ const HELP = `office: run Claude Code sessions as workers
   office up            start "office dev" in the background if needed, and print its link
   office down          stop it; workers keep going`;
 const { values: o, positionals: [cmd, ...rest] } = parseArgs({ allowPositionals: true, options: {
-  project: { type: 'string' }, model: { type: 'string' }, base: { type: 'string' }, 'permission-mode': { type: 'string' }, window: { type: 'string' }, port: { type: 'string' }, json: { type: 'boolean' }, 'dry-run': { type: 'boolean' }, standby: { type: 'boolean' }, help: { type: 'boolean', short: 'h' } } });
+  project: { type: 'string' }, model: { type: 'string' }, base: { type: 'string' }, 'permission-mode': { type: 'string' }, window: { type: 'string' }, port: { type: 'string' }, json: { type: 'boolean' }, 'dry-run': { type: 'boolean' }, standby: { type: 'boolean' }, repo: { type: 'string' }, auto: { type: 'boolean' }, help: { type: 'boolean', short: 'h' } } });
 
 async function tidy(dry) {
   const before = dry ? [] : await trim(), all = await (dry ? survey() : sweep()); if (!dry) await purge();
@@ -45,6 +49,7 @@ try {
   else if (cmd === 'list') { const all = await list(); console.log(o.json ? JSON.stringify(all, null, 2) : all.map(w => `${w.id}  ${w.status.padEnd(8)} ${w.name.padEnd(9)} ${w.title ? `${heading(w)}: ` : ''}${describe(w).slice(0, 60)}${w.parentName ? `  (hired by ${w.parentName})` : ''}`).join('\n') || 'No workers'); }
   else if (cmd === 'fire') { const r = await fire(rest[0]); console.log(r.kept ? `Session ended. Tree kept:\n${r.kept}` : 'Session ended and tree removed'); }
   else if (cmd === 'trim') await tidy(o['dry-run']);
+  else if (cmd === 'merged') { const did = await afterMerges({ act: !o.auto || settles(), repo: o.repo, all: !o.auto && !o.repo }); console.log(did ? did.join('\n') || 'Nothing new was merged' : 'Another office is already doing this'); }
   // Loaded only here, so the other commands work in a fresh tree with no node_modules.
   else if (cmd === 'serve') await (await import('../src/server/run.js')).run({ port: Number(o.port ?? 4173), standby: o.standby });
   else if (cmd === 'dev') await (await import('../src/server/dev.js')).dev({ port: Number(o.port ?? 4173) });

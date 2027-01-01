@@ -20,22 +20,33 @@ export function claim(name) {
 }
 export const release = name => fs.rmdirSync(claimed(name));
 
-// Joining a stopped session starts it again. Done while it is being fired, that leaves a process nobody can see, so
+// Joining a stopped session starts it again. Done while it is being fired or moved out of its tree, that leaves a process nobody can see, so
 // terminals ask this first. A firing that broke off does not count for long.
-export const canJoin = id => { const w = read().get(id); return !(w?.leavingAt && Date.now() - Date.parse(w.leavingAt) < 120_000) && !w?.firedAt; };
+export const canJoin = id => { const w = read().get(id); const recent = at => !!at && Date.now() - Date.parse(at) < 120_000; return !recent(w?.leavingAt) && !recent(w?.movingAt) && !w?.firedAt; };
 
 // Folds the events into one entry per worker, in hiring order. A worker takes the lowest free desk and keeps it
 // until fired, so replaying the events always gives the same seating.
-export function read() {
-  const workers = new Map(), taken = new Set();
+export const read = () => fold().workers;
+// Pull requests by address, whoever made them. Two sessions can share one after a resume, so merges belong to the address.
+export const prs = () => fold().prs;
+function fold() {
+  const workers = new Map(), taken = new Set(), prs = new Map();
   let text = '';
   try { text = fs.readFileSync(file(), 'utf8'); } catch (e) { if (e.code !== 'ENOENT') throw e; }
   for (const line of text.split('\n')) {
     if (!line) continue;
     const { type, id, at, ...data } = JSON.parse(line);
-    if (type === 'hired') { let desk = 0; while (taken.has(desk)) desk++; taken.add(desk); workers.set(id, { id, hiredAt: at, desk, ...data }); }
+    if (type === 'hired') { let desk = 0; while (taken.has(desk)) desk++; taken.add(desk); workers.set(id, { id, hiredAt: at, desk, prs: [], ...data }); }
     else if (type === 'leaving' && workers.has(id)) workers.get(id).leavingAt = at;
-    else if (type === 'fired' && workers.has(id)) { const w = workers.get(id); if (w.desk !== null) taken.delete(w.desk); Object.assign(w, { firedAt: w.firedAt ?? at, desk: null, ...data }); }
+    else if (type === 'moving' && workers.has(id)) workers.get(id).movingAt = at;
+    else if (type === 'moved' && workers.has(id)) workers.get(id).movingAt = null;
+    else if (type === 'pr') {
+      const [, repo, number] = data.url.match(/github\.com\/([^/]+\/[^/]+)\/pull\/(\d+)/), pr = prs.get(data.url) ?? { url: data.url, repo, number: Number(number), by: [], closedTodos: [] }; prs.set(data.url, pr);
+      if (!pr.by.includes(id)) { pr.by.push(id); workers.get(id)?.prs.push(pr); }
+    } else if (prs.has(data.url)) {
+      const pr = prs.get(data.url), { todo, url, ...rest } = data;
+      if (type === 'todo') pr.closedTodos.push(todo); else Object.assign(pr, { [`${type}At`]: at }, rest);
+    } else if (type === 'fired' && workers.has(id)) { const w = workers.get(id); if (w.desk !== null) taken.delete(w.desk); Object.assign(w, { firedAt: w.firedAt ?? at, desk: null, ...data }); }
   }
-  return workers;
+  return { workers, prs };
 }

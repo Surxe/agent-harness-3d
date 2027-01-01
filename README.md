@@ -25,6 +25,7 @@ Workers also have the `office` command:
 | `office spawn --base <branch> "<prompt>"` | The new tree starts from that branch, for work that builds on an open pull request |
 | `office spawn - < file` | Takes a long prompt from stdin |
 | `office trim --dry-run` | Which trees would go to the trash |
+| `office merged` | Finish up after merged pull requests. See [After a merge](#after-a-merge) |
 | `office context` | How many tokens the session running it has used |
 
 | Key | In the room |
@@ -88,10 +89,27 @@ repo has nothing to branch, so workers hired there share it and get no tree.
   never touched.
 - Removing means moving to `.office-trash` in the projects folder, ignored files included. Each tree is deleted for good
   after 14 days. To bring a file back, copy it out of there.
-- A worker never leaves by itself, even after its pull request is merged. It stays until you fire it.
+- A worker never leaves by itself, even after its pull request is merged. It stays until you fire it. Once it has finished and
+  nobody has its terminal open, its merged tree goes and it sits in the main checkout. There Claude makes it a new tree before
+  it changes anything.
 
 `office trim --dry-run` lists what would go in every repo, and why the rest stays. `office trim` does it. To have the office do
 it every hour and after each firing, add `"sweep": true` to its [settings](#machine-settings).
+
+## After a merge
+
+The office looks once a minute at every pull request its workers opened, in any repo and also after they were fired. A merge
+shows on the worker's sign and in the list. With `"merged": true` in the [settings](#machine-settings) the office then also:
+
+1. Closes the todos named in the pull request, each on a line like `Closes-todo: t-0279`, by running `<todo> done t-0279`.
+2. Updates the main checkout, if it is on its default branch, has no uncommitted changes and no commits of its own.
+3. Runs `<syncBox> <checkout>`, which brings other computers up to date.
+
+    { "merged": true, "todo": "/path/to/todo", "syncBox": "/path/to/sync-box.sh" }
+
+Without a `todo` or `syncBox` command that step is skipped. Steps 2 and 3 are only for work merged into the default branch. What goes wrong,
+including every `STOP:` line of the sync, stays at the top of the page until it works or you dismiss it. It is tried again
+every hour, or when you press Try again. `office merged` does all this now, with or without `"merged": true`.
 
 ## Layout
 
@@ -102,6 +120,7 @@ it every hour and after each firing, add `"sweep": true` to its [settings](#mach
 | `src/core/claude.js` | The only file that runs the Claude CLI |
 | `plugin/` | What every worker is given: the `office` command and `/office:hire` |
 | `src/core/trees.js`, `sweep.js`, `trash.js` | Which trees can go, and where they go |
+| `src/core/after.js`, `checkout.js` | What follows a merge |
 | `src/core/recover.js` | Brings workers back after a reboot |
 | `src/server/` | The local web server and terminal connections |
 | `src/server/dev.js` | Swaps in new code for `npm run dev` |
