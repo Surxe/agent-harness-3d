@@ -55,7 +55,7 @@ export async function fire(id, lookup) {
   const w = ledger.read().get(id); if (!w) throw new Error(`No worker with id ${id}`);
   // Claude forgets the title along with the session, and where the worker sat as soon as it stops.
   const { title } = claude.activity(id), now = claude.treeOf(id, (await claude.list()).find(s => s.id === id)), trees = [...new Set([w.tree && homeTree(w), now].filter(Boolean))];
-  await claude.stop(id).catch(() => {}); // Already stopped is fine; release() reports anything that matters.
+  ledger.record('leaving', id); await claude.stop(id);
   const kept = await release(id, lookup, trees);
   ledger.record('fired', id, { kept, trees, ...(title && { title }) });
   return { id, kept };

@@ -9,7 +9,7 @@ import { WebSocketServer } from 'ws';
 import { CLAUDE, cleanEnv } from '../core/claude.js';
 import { listProjects } from '../core/projects.js';
 import { recover, remember } from '../core/recover.js';
-import { read } from '../core/ledger.js';
+import { canJoin, read } from '../core/ledger.js';
 import { linkToken } from '../core/saved.js';
 import { sweep, sweeps } from '../core/sweep.js';
 import { purge } from '../core/trash.js';
@@ -63,7 +63,9 @@ export async function serve({ port = 4173, log = console.log, standby } = {}) {
 
   const push = ws => ws.send(last);
   function publish() { const now = JSON.stringify({ build: buildId(), problem, projects, workers }); if (now !== last) { last = now; watchers.forEach(push); } }
-  async function refresh() { try { workers = await list(); if (recovered) remember(workers); } finally { publish(); } }
+  // An answer that was asked for earlier can arrive later, and would bring a fired worker back for a moment.
+  let asks = 0, shown = 0;
+  async function refresh() { const ask = ++asks; try { const now = await list(); if (ask > shown) { shown = ask; workers = now; if (recovered) remember(workers); } } finally { publish(); } }
   let polling = false, polled = 0, recovered = false; // Until then, the last office's record of who was running is still needed.
   // With no page open it still looks now and then, so it knows who was working if the computer goes down.
   const look = async () => { if (polling || (!watchers.size && Date.now() - polled < ALONE_MS)) return; polling = true; polled = Date.now(); try { await refresh(); } catch (e) { log(`Could not read sessions: ${e.message}`); } polling = false; };
@@ -84,6 +86,7 @@ export async function serve({ port = 4173, log = console.log, standby } = {}) {
     wss.handleUpgrade(req, socket, head, ws => {
       const url = new URL(req.url, 'http://local'), [, kind, id] = url.pathname.split('/');
       if (kind === 'events') { watchers.add(ws); ws.on('close', () => watchers.delete(ws)); push(ws); for (const [id, s] of screens.latest) ws.send(JSON.stringify({ screen: { id, ...s } })); ws.on('message', m => { const was = ws.hidden; ws.hidden = !!JSON.parse(m).hidden; if (was && !ws.hidden) { push(ws); for (const [id, s] of screens.latest) ws.send(JSON.stringify({ screen: { id, ...s } })); } }); return refresh().catch(() => {}); }
+      if (kind === 'attach' && !canJoin(id)) return ws.close(4000, 'This worker is being fired');
       if (kind === 'attach' && /^[0-9a-f]{8}$/.test(id)) return terminal(ws, url, ['attach', id], process.cwd(), id);
       // Claude's own trust prompt, answered by the person at the keyboard.
       if (kind === 'trust' && projects.includes(url.searchParams.get('project'))) return terminal(ws, url, [], url.searchParams.get('project'));

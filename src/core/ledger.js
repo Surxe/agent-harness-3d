@@ -20,6 +20,10 @@ export function claim(name) {
 }
 export const release = name => fs.rmdirSync(claimed(name));
 
+// Joining a stopped session starts it again. Done while it is being fired, that leaves a process nobody can see, so
+// terminals ask this first. A firing that broke off does not count for long.
+export const canJoin = id => { const w = read().get(id); return !(w?.leavingAt && Date.now() - Date.parse(w.leavingAt) < 120_000) && !w?.firedAt; };
+
 // Folds the events into one entry per worker, in hiring order. A worker takes the lowest free desk and keeps it
 // until fired, so replaying the events always gives the same seating.
 export function read() {
@@ -30,6 +34,7 @@ export function read() {
     if (!line) continue;
     const { type, id, at, ...data } = JSON.parse(line);
     if (type === 'hired') { let desk = 0; while (taken.has(desk)) desk++; taken.add(desk); workers.set(id, { id, hiredAt: at, desk, ...data }); }
+    else if (type === 'leaving' && workers.has(id)) workers.get(id).leavingAt = at;
     else if (type === 'fired' && workers.has(id)) { const w = workers.get(id); if (w.desk !== null) taken.delete(w.desk); Object.assign(w, { firedAt: w.firedAt ?? at, desk: null, ...data }); }
   }
   return workers;

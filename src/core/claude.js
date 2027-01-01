@@ -54,9 +54,11 @@ export function treeOf(id, session) { let s = null; try { s = stateOf(id); } cat
 export const list = async () => JSON.parse(await run(['agents', '--json', '--all']));
 // `claude stop` returns before the process is gone, and a live process still locks its tree.
 export async function stop(id) {
-  const pid = (await list()).find(s => s.id === id)?.pid;
-  await run(['stop', id]);
-  for (let i = 0; pid && i < 100 && alive(pid); i++) await new Promise(r => setTimeout(r, 100));
+  const pid = (await list()).find(s => s.id === id)?.pid, ended = async ms => { for (const end = Date.now() + ms; alive(pid); await new Promise(r => setTimeout(r, 100))) if (Date.now() > end) return false; return true; };
+  await run(['stop', id]).catch(e => { if (pid) throw e; }); // Already stopped is fine.
+  if (!pid || (await ended(10_000))) return;
+  try { process.kill(pid, 'SIGTERM'); } catch { /* Just ended. */ }
+  if (!(await ended(5000))) throw new ClaudeError(`Its process ${pid} does not end`);
 }
 export const alive = pid => { try { process.kill(pid, 0); return true; } catch { return false; } };
 export const logs = id => run(['logs', id]);

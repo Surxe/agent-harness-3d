@@ -10,6 +10,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 Object.assign(process.env, { OFFICE_CLAUDE: path.join(HERE, 'fake-claude.js'), OFFICE_GH: path.join(HERE, 'fake-gh.js'), GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'protocol.file.allow', GIT_CONFIG_VALUE_0: 'always' });
 for (const k of ['OFFICE_PROJECT', 'OFFICE_TRASH_DIR', 'OFFICE_CONFIG']) delete process.env[k]; // A worker running this can inherit these.
 const { survey, sweep } = await import('../src/core/sweep.js'), { contents, purge } = await import('../src/core/trash.js');
+const { canJoin, record } = await import('../src/core/ledger.js');
 const { removeTree } = await import('../src/core/trees.js'), { fire, hire } = await import('../src/core/workers.js');
 
 let dir, repo, prs;
@@ -109,6 +110,16 @@ test('firing with unsaved work keeps the tree and the session, and sweeping does
 test('a fired worker\'s pushed branch stays while its pull request is open', async () => {
   const w = await hire({ project: repo }), now = merged('feature'); git(now, 'push', '-q', 'origin', 'feature'); pr('feature', { number: 9, state: 'OPEN', headRefOid: 'x' }); job(w.id, { worktreePath: now });
   assert.equal((await fire(w.id)).kept, null); assert.ok(!fs.existsSync(now)); assert.match(git(repo, 'branch', '--list', 'feature'), /feature/);
+});
+
+test('a worker whose process will not end by itself is ended, and then removed', async () => {
+  const w = await hire({ project: repo }), p = spawn('sleep', ['60']); agents([{ id: w.id, pid: p.pid, cwd: repo }]); const ended = new Promise(ok => p.once('exit', ok));
+  assert.equal((await fire(w.id)).kept, null); await ended; assert.ok(calls().includes('rm'));
+});
+test('nobody can join a worker that is leaving, which would start it again', async () => {
+  const w = await hire({ project: repo }); assert.ok(canJoin(w.id)); record('leaving', w.id); assert.ok(!canJoin(w.id));
+  fs.appendFileSync(path.join(dir, 'state/ledger.jsonl'), `${JSON.stringify({ type: 'leaving', id: w.id, at: new Date(Date.now() - 200_000).toISOString() })}\n`); assert.ok(canJoin(w.id), 'a firing that broke off');
+  await fire(w.id); assert.ok(!canJoin(w.id)); assert.ok(canJoin('unknown'));
 });
 
 const office = (...args) => execFileSync(process.execPath, [path.join(HERE, '../bin/office.js'), ...args], { encoding: 'utf8' });

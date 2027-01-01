@@ -87,7 +87,7 @@ try {
   const leaves = async act => {
     const n = await page.evaluate(() => office.panes.get(office.cur).rejoined); await act();
     const left = await until(() => page.evaluate(m => office.panes.get(office.cur).rejoined > m, n), 8000);
-    return left && (await sees(/ready[\s\S]*[❯>]/, 8000)) && !/New sessions:/.test(await screen());
+    const back = left && (await sees(/ready[\s\S]*[❯>]/, 8000)) && !/New sessions:/.test(await screen()); if (!back) console.log(`rejoined: ${!!left}, and it shows:\n${(await screen()).split('\n').filter(Boolean).slice(-14).join('\n')}`); return back;
   };
   ok('Left on an empty prompt comes back to the worker', await leaves(() => page.keyboard.press('ArrowLeft'))); await page.waitForTimeout(1000);
   ok('/exit comes back to the worker', await leaves(async () => { await page.keyboard.type('/exit'); await page.waitForTimeout(400); await page.keyboard.press('Enter'); }));
@@ -115,5 +115,7 @@ try {
   await pick(typist); page.once('dialog', d => d.dismiss()); await page.click('#fire'); ok('firing ends the worker', await until(async () => !(await core.list()).some(w => w.id === typist)), await page.textContent('#error'));
 } catch (e) { ok('run completed', false, e.stack.split('\n').slice(0, 3).join(' ')); if (shots) await page.screenshot({ path: path.join(shots, 'failure.png') }).catch(() => {}); console.log((await screen().catch(() => '')).split('\n').filter(Boolean).slice(-14).join('\n')); }
 for (const w of await core.list()) if (hired.includes(w.id)) { const { kept } = await core.fire(w.id); if (kept) ok(`${w.name} was cleaned up`, false, kept); }
+const running = () => fs.readdirSync(path.join(os.homedir(), '.claude/sessions')).filter(f => /^\d+\.json$/.test(f)).map(f => { try { return JSON.parse(fs.readFileSync(path.join(os.homedir(), '.claude/sessions', f), 'utf8')); } catch { return {}; } }).filter(s => hired.some(id => s.sessionId?.startsWith(id)) && claude.alive(s.pid));
+ok('no fired worker left a process behind', await until(() => !running().length, 8000), running().map(s => `${s.name} ${s.pid}`).join(', '));
 await browser.close(); await office.close(); for (const d of [tmp, near]) fs.rmSync(d, { recursive: true, force: true });
 console.log(`${failed ? `${failed} failed` : 'All passed'} in ${Math.round((Date.now() - t0) / 1000)}s`); process.exit(failed ? 1 : 0);

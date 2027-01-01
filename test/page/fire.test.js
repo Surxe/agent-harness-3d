@@ -18,5 +18,9 @@ test('a busy worker needs a yes', async () => {
   await o.page.waitForTimeout(300); assert.equal(o.agent(o.ids[1]).state, 'working');
   await o.key('f'); await o.page.click('#ask .danger'); await until(async () => !(await names()).includes('mabel'), 'mabel to go');
 });
+test('firing with its terminal open does not start it again', async () => {
+  const w = await o.core.hire({ prompt: 'finish open' }); await until(() => o.page.locator(`nav [data-id="${w.id}"]`).count()); await o.page.click(`nav [data-id="${w.id}"]`); await until(async () => (await o.cur()) === w.id && !(await o.eval(() => office.room.moving))); await o.key('Enter'); await o.sees(/finish open/);
+  o.setState({ slowStop: true }); await o.page.click('#fire'); await until(async () => !(await o.core.list()).some(x => x.id === w.id), 'it to go'); o.setState({}); assert.ok(!fs.existsSync(`${o.dir}/woken`));
+});
 test('a fired desk is used by the next hire', async () => { await o.core.hire({ prompt: 'finish' }); await until(async () => (await o.debug()).seated.some(s => s.desk === 0), 'desk 0 to fill'); });
 test('no page errors', () => assert.deepEqual(o.errors, []));

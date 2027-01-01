@@ -5,6 +5,7 @@ import { Unicode11Addon } from '@xterm/addon-unicode11';
 import { WebLinksAddon } from '@xterm/addon-web-links';
 
 const HOLD_MS = 5000;
+const isList = text => /^\s*\S*\s*Claude Code v[\d.]+\s*\n.*New sessions: /.test(text) || /\n─+\s*\n❯ describe a task for a new session\s*\n─+\s*\n[^\n]*enter to return[^\n]*\s*$/.test(text);
 
 // One terminal in the page, joined to one `claude attach` on the server.
 export class Pane {
@@ -25,9 +26,10 @@ export class Pane {
       return true;
     });
     // Left on an empty prompt, /exit and double Ctrl+C or Ctrl+D leave the worker for Claude's own session list,
-    // and no setting turns that off here. Rejoin when the list's header appears.
+    // and no setting turns that off here. Rejoin when the list appears. Its header
+    // scrolls away when the list is longer than the terminal, so look at the prompt below it as well.
     this.rejoined = 0; this.waiting = [];
-    t.onWriteParsed(() => { this.changed = true; if (this.ws && /Claude Code v[\d.]+\s*\n.*New sessions: /.test(this.text(4))) { this.rejoined++; this.connect(); } });
+    t.onWriteParsed(() => { this.changed = true; if (this.ws && isList(this.text())) { this.rejoined++; this.connect(); } });
     t.onData(d => this.type(d)); t.onResize(({ cols, rows }) => this.send({ cols, rows }));
     this.watch = new ResizeObserver(() => { if (!this.el.hidden) this.fitter.fit(); });
   }
