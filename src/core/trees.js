@@ -45,7 +45,7 @@ const lockPid = t => Number(t.lock?.match(/^claude session .*\(pid (\d+)/)?.[1])
 // Shells and dev servers sit in a tree without Claude knowing. Only this user's processes can be seen.
 function processIn(dir) {
   let pids = []; try { pids = fs.readdirSync('/proc').filter(n => /^\d+$/.test(n)); } catch { /* Not Linux. */ }
-  for (const p of pids) try { if (within(fs.readlinkSync(`/proc/${p}/cwd`), dir)) return `${fs.readFileSync(`/proc/${p}/comm`, 'utf8').trim()} (process ${p})`; } catch { /* Ended, or someone else's. */ }
+  for (const p of pids) try { if (within(fs.readlinkSync(`/proc/${p}/cwd`), dir)) return `${fs.readFileSync(`/proc/${p}/comm`, 'utf8').trim().replace(/^\d+\.\d+\.\d+$/, 'claude')} (process ${p})`; } catch { /* Ended, or someone else's. */ }
   return null;
 }
 // A submodule's own commits, branches and stash are in git's data for the tree, which goes with it.
