@@ -61,6 +61,9 @@ export const remove = (id, extra = []) => run(['rm', id, ...extra]);
 
 export async function startBackground({ cwd, name, tree, model, permissionMode, prompt }) {
   const args = ['--bg', '--name', name, '--plugin-dir', PLUGIN];
+  // Claude's service hands PATH on to a worker but not other variables. Without this one, a worker of an office that
+  // keeps its own state would hire into the default office.
+  if (process.env.OFFICE_STATE_DIR) args.push('--settings', JSON.stringify({ env: { OFFICE_STATE_DIR: process.env.OFFICE_STATE_DIR } }));
   if (tree) args.push('--worktree', name);
   if (model) args.push('--model', model);
   if (permissionMode) args.push('--permission-mode', permissionMode);

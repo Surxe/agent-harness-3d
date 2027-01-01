@@ -148,6 +148,7 @@ const office = (args, { input, env } = {}) => execFileSync(process.execPath, [pa
 test('every worker can hire another one, whatever project it is in', async () => {
   await hire({ project: dir }); const [c] = calls(), plugin = c.args[c.args.indexOf('--plugin-dir') + 1], bin = path.join(plugin, 'bin');
   assert.equal(c.path.split(':')[0], bin); assert.ok(fs.existsSync(path.join(plugin, 'skills/hire/SKILL.md'))); assert.match(fs.readFileSync(path.join(plugin, 'skills/hire/SKILL.md'), 'utf8'), /^disable-model-invocation: true$/m);
+  assert.equal(JSON.parse(c.args[c.args.indexOf('--settings') + 1]).env.OFFICE_STATE_DIR, process.env.OFFICE_STATE_DIR, 'it must hire into the same office');
   // The command as a worker would run it, hiring with a long prompt from stdin.
   set({ nextId: 'bbbbbbbb' }); const prompt = 'First line\n\n"Quoted" $HOME `tick`';
   execFileSync(path.join(bin, 'office'), ['spawn', '--project', repo, '--permission-mode', 'auto', '-'], { input: `${prompt}\n`, env: { ...process.env, CLAUDE_CODE_SESSION_ID: 'aaaaaaaa-1111' } });
