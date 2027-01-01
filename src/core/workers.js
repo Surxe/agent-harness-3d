@@ -58,7 +58,9 @@ export async function list({ fresh = true } = {}) {
   // The short id is the start of the full session id.
   const nameOf = session => book.find(w => [w.id, ...(w.was ?? [])].some(id => session?.startsWith(id)))?.name ?? null;
   return book.filter(w => !w.firedAt || w.kept).map(w => {
-    const host = hostOf(w), at = host && looks.get(host), s = host ? at?.sessions?.find(x => x.id === w.id) : live.get(w.id), { title, doing, asking, fresh, resting } = claude.activity(w.id);
+    const host = hostOf(w), at = host && looks.get(host), s = host ? at?.sessions?.find(x => x.id === w.id) : live.get(w.id), { title, doing, asking, fresh: started, resting } = claude.activity(w.id);
+    // For a moment after the start Claude has not written down anything.
+    const fresh = started || !(title || doing || asking);
     // Claude counts a new worker in its own tree as working, even while it sits there without a task.
     const quiet = s?.state === 'working' && s.status === 'idle', state = quiet && (fresh || resting) ? 'blocked' : s?.state, paused = quiet && resting && (!fresh || !!w.prompt);
     // Brought back, it waits to be told what to do. Its old task is not what it is doing.
