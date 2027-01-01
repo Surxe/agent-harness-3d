@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { alive, still } from './process.js';
 import * as server from './server.js';
 
 export const CLAUDE = process.env.OFFICE_CLAUDE ?? 'claude';
@@ -40,8 +41,9 @@ export function run(args, { cwd, timeout = 60_000, env = cleanEnv() } = {}) {
 
 // Claude's own title for a session, its line about what the session is doing, and what it wants from you. `claude agents`
 // does not pass these on, or in the title's case does not say that it is only a stand-in, so they come from its state file. That file is not a promised format: without it the office only says less.
+const home = (...p) => path.join(process.env.CLAUDE_CONFIG_DIR ?? path.join(os.homedir(), '.claude'), ...p);
 function stateOf(id) {
-  try { return JSON.parse(fs.readFileSync(path.join(process.env.CLAUDE_CONFIG_DIR ?? path.join(os.homedir(), '.claude'), 'jobs', id, 'state.json'), 'utf8')); } catch (e) { const s = server.stateThere(id); if (s) return s; throw e; }
+  try { return JSON.parse(fs.readFileSync(home('jobs', id, 'state.json'), 'utf8')); } catch (e) { const s = server.stateThere(id); if (s) return s; throw e; }
 }
 export function activity(id) {
   try {
@@ -60,6 +62,31 @@ export function activity(id) {
 // The tree a session works in now. Once it has stopped, `claude agents` only knows the folder it was started from.
 export function treeOf(id, session) { let s = null; try { s = stateOf(id); } catch { /* Use what `claude agents` says. */ } return (typeof s?.worktreePath === 'string' ? s.worktreePath : session?.cwd) ?? null; }
 
+// The conversation a session is in. /clear and /resume in its terminal change that, while the session keeps its id. Once it has stopped,
+// `claude agents` names the first one again, so Claude's file about it goes first.
+export function conversationOf(id, session) { let s = null; try { s = stateOf(id); } catch { /* Use what `claude agents` says. */ } return s?.resumeSessionId ?? session?.sessionId ?? null; }
+const files = (...p) => { try { return fs.readdirSync(home(...p)); } catch { return []; } };
+// Where each conversation is kept. Claude has one only once something was said, and removes it after a while (30 days by default).
+export function transcripts() {
+  const found = new Map(), age = f => fs.statSync(f).mtimeMs;
+  for (const d of files('projects')) for (const f of files('projects', d)) if (/^[0-9a-f-]{36}\.jsonl$/.test(f)) { const at = home('projects', d, f), id = f.slice(0, -6); if (!found.has(id) || age(at) > age(found.get(id))) found.set(id, at); }
+  return found;
+}
+// Its last title and the first thing that was asked in it. Only the ends are read, because these files can be very long.
+export function about(file) {
+  const END = 1 << 20, size = fs.statSync(file).size, fd = fs.openSync(file), read = from => { const b = Buffer.alloc(Math.min(END, size)); return b.toString('utf8', 0, fs.readSync(fd, b, 0, b.length, from)); };
+  try {
+    const rows = text => text.split('\n').flatMap(l => { try { return [JSON.parse(l)]; } catch { return []; /* Cut off. */ } }), words = m => (typeof m === 'string' ? m : m?.find?.(c => c.type === 'text')?.text)?.trim();
+    const named = rows(read(Math.max(0, size - END))).findLast(r => r.customTitle ?? r.aiTitle), asked = rows(read(0)).filter(r => r.type === 'user' && !r.isMeta).map(r => words(r.message?.content)).find(t => t && !t.startsWith('<'));
+    return { title: named ? (named.customTitle ?? named.aiTitle) : null, about: asked?.replace(/\s+/g, ' ').slice(0, 300) ?? null };
+  } finally { fs.closeSync(fd); }
+}
+// The process that has a conversation open, in any terminal or left behind by a session that is gone, or null. `own` does not count.
+export function openIn(conversation, own) {
+  for (const f of files('sessions')) try { const s = JSON.parse(fs.readFileSync(home('sessions', f), 'utf8')); if (s.sessionId === conversation && s.pid !== own && still(s.pid, s.procStart)) return s.pid; } catch { /* Just ended, or not about a session. */ }
+  return null;
+}
+
 // The pull requests a session opened itself. Claude does not list ones it only looked at.
 export function pullRequestsOf(id) { try { return (stateOf(id).children ?? []).filter(c => c.kind === 'pr' && /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+$/.test(c.href)).map(c => c.href); } catch { return []; } }
 // Commands it left running, such as a dev server.
@@ -74,7 +101,7 @@ export async function stop(id) {
   try { process.kill(pid, 'SIGTERM'); } catch { /* Just ended. */ }
   if (!(await ended(5000))) throw new ClaudeError(`Its process ${pid} does not end`);
 }
-export const alive = pid => { try { process.kill(pid, 0); return true; } catch { return false; } };
+export { alive };
 export const logs = (id, host) => (host ? server.logs(host, id) : run(['logs', id]));
 // Starts a dead session's process again. It waits for input; an unfinished task is not picked up.
 export const wake = id => run(['respawn', id], { env: workerEnv() });
@@ -83,7 +110,8 @@ export const carryOn = ({ sessionId, cwd }, prompt) => run(['--bg', '--resume', 
 export const remove = id => run(['rm', id]);
 
 // Never pass --name: it replaces the title Claude would write, for good and everywhere. `tree` is the name of its tree.
-export async function startBackground({ cwd, tree, model, permissionMode, prompt }) {
+// `resume` continues a conversation, which brings its model and permission mode along. Claude goes back to the tree it was last in if that is there.
+export async function startBackground({ cwd, tree, model, permissionMode, prompt, resume }) {
   const args = ['--bg', ...(guest() ? [] : ['--plugin-dir', PLUGIN])];
   // Claude's service hands PATH on to a worker but not other variables. Without this one, a worker of an office that
   // keeps its own state would hire into the default office.
@@ -91,6 +119,7 @@ export async function startBackground({ cwd, tree, model, permissionMode, prompt
   if (tree) args.push('--worktree', tree);
   if (model) args.push('--model', model);
   if (permissionMode) args.push('--permission-mode', permissionMode);
+  if (resume) args.push('--resume', resume);
   if (prompt) args.push('--', prompt);
   const out = await run(args, { cwd, env: workerEnv() });
   const id = out.match(/backgrounded\s*·\s*([0-9a-f]{8})/)?.[1];

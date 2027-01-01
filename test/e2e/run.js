@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { gunsReal } from './guns.js';
+import { rehireReal } from './rehire.js';
 import { serverConfig, serverReal } from './server.js';
 import { todosReal } from './todos.js';
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'office-e2e-')), shots = process.env.OFFICE_E2E_SHOTS;
@@ -88,7 +89,7 @@ try {
   const titles = () => Promise.all([mover, asker, typist].map(async i => (await about(i)).title)); ok('workers hired with a task have titles too', await until(async () => (await titles()).every(Boolean), 15_000), (await titles()).join(', '));
   const kept = (await about(asker)).title, sessionId = (await claude.list()).find(s => s.id === asker).sessionId; await claude.stop(asker); await claude.carryOn({ sessionId, cwd: (await about(asker)).cwd }, 'Reply with only the word: back');
   ok('a worker brought back keeps its title', await until(async () => /back/i.test((await about(asker)).doing ?? '') && (await about(asker)).status === 'done', 25_000) && (await about(asker)).title === kept, kept);
-  await core.fire(blank); if (homes.length) await Promise.all([mergesReal(), gunsHere(), todosReal({ tmp, core, hired, ok, until }), serverReal({ office, browser, core, claude, hired, ok, until })]);
+  await core.fire(blank); if (homes.length) await Promise.all([mergesReal(), gunsHere(), rehireReal({ browser, office, core, claude, hired, ok, until, where: 'here', run: c => execFileSync('bash', ['-c', c], { encoding: 'utf8' }) }).catch(e => ok('bringing one back here', false, e.stack.split('\n').slice(0, 3).join(' '))), todosReal({ tmp, core, hired, ok, until }), serverReal({ office, browser, core, claude, hired, ok, until })]);
 
   // Real Claude has to accept a tree made from another branch, and load the plugin that lets workers hire.
   const git = (cwd, ...a) => execFileSync('git', ['-C', cwd, ...a], { encoding: 'utf8' }).trim(), here = git(process.cwd(), 'branch', '--show-current');

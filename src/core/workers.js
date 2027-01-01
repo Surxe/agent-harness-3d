@@ -6,9 +6,10 @@ import * as claude from './claude.js';
 import * as ledger from './ledger.js';
 import { pullRequestsFor } from './merged.js';
 import { defaultProject, git, resolveProject } from './projects.js';
+import { holding } from './saved.js';
 import { hostOf, lastLook, locate, look, visit } from './server.js';
 import { readTodos, summary, withTodos } from './todos.js';
-import { addTree, dropTree, homeTree, lossesIn, removeTree } from './trees.js';
+import { addTree, dropTree, homeTree, lossesIn, removeTree, treeAt } from './trees.js';
 
 const NAMES = ['boris', 'mabel', 'otto', 'pixel', 'gus', 'wanda', 'clyde', 'nori', 'fitz', 'juno', 'brick', 'tofu', 'marge', 'zed', 'pip', 'olga'];
 
@@ -55,14 +56,18 @@ export async function list({ fresh = true } = {}) {
   const book = [...ledger.read().values()], there = [...new Set(book.filter(w => hostOf(w) && !w.firedAt).map(hostOf))];
   const [mine] = await Promise.all([claude.list(), ...(fresh ? there.map(look) : [])]), looks = new Map(there.map(h => [h, lastLook(h)])), live = new Map(mine.map(s => [s.id, s]));
   // The short id is the start of the full session id.
-  const nameOf = session => book.find(w => session?.startsWith(w.id))?.name ?? null;
+  const nameOf = session => book.find(w => [w.id, ...(w.was ?? [])].some(id => session?.startsWith(id)))?.name ?? null;
   return book.filter(w => !w.firedAt || w.kept).map(w => {
-    const host = hostOf(w), at = host && looks.get(host), s = host ? at?.sessions?.find(x => x.id === w.id) : live.get(w.id), { title, doing, asking, fresh, resting } = claude.activity(w.id);
+    const host = hostOf(w), at = host && looks.get(host), s = host ? at?.sessions?.find(x => x.id === w.id) : live.get(w.id), { title, doing, asking, fresh: started, resting } = claude.activity(w.id);
+    // For a moment after the start Claude has not written down anything.
+    const fresh = started || !(title || doing || asking);
     // Claude counts a new worker in its own tree as working, even while it sits there without a task.
     const quiet = s?.state === 'working' && s.status === 'idle', state = quiet && (fresh || resting) ? 'blocked' : s?.state, paused = quiet && resting && (!fresh || !!w.prompt);
+    // Brought back, it waits to be told what to do. Its old task is not what it is doing.
+    const back = fresh && !!w.rehiredAt;
     return {
       // Workers hired by an older office have their short name as their title.
-      ...w, title: (title === w.name ? null : title) ?? w.title ?? null, doing, asking: paused ? null : asking, parentName: nameOf(w.parent), cwd: s?.cwd ?? null, startedAt: s?.startedAt ?? null, waitingFor: paused ? `Waiting for you${doing ? `. Last: ${doing}` : ''}` : (s?.waitingFor ?? null),
+      ...w, title: (title === w.name ? null : title) ?? w.title ?? null, doing, asking: paused ? null : asking, parentName: nameOf(w.parent), cwd: s?.cwd ?? null, startedAt: s?.startedAt ?? null, waitingFor: back ? 'Back with its conversation. Tell it what to do next' : paused ? `Waiting for you${doing ? `. Last: ${doing}` : ''}` : (s?.waitingFor ?? null),
       running: s?.pid ? (s.status ?? 'idle') : null, // What its process is doing: busy, waiting or idle.
       status: w.firedAt ? 'fired' : host && (at?.away ?? true) ? 'away' : (STATUS[state] ?? 'missing'),
     };
@@ -70,7 +75,7 @@ export async function list({ fresh = true } = {}) {
 }
 
 // GitHub is asked from this computer, also about trees on a server.
-const answers = lookup => ({ origin, branch }) => (lookup ?? pullRequestsFor)(origin, branch);
+export const answers = lookup => ({ origin, branch }) => (lookup ?? pullRequestsFor)(origin, branch);
 
 // A worker that can be asked to do something now, and the server it is on.
 async function present(id) {
@@ -90,19 +95,20 @@ async function treesOf(id, home) { return [...new Set([home, claude.treeOf(id, (
 
 // Ends the session, then removes its trees if nothing in them would be lost. Those in `discard` go with everything in them: only trees
 // that someone was shown the losses of.
-export async function fire(id, lookup, discard = []) {
+export const fire = (id, lookup, discard = []) => holding(`worker-${id}`, 'It is being fired or brought back already', async () => {
   const { w, host, order } = await present(id);
   // Claude forgets the title along with the session.
   const { title } = claude.activity(id);
   noticePrs(w); ledger.record('leaving', id);
-  const { kept, trees } = await (host ? visit(host, { act: 'end', ...order, discard }, answers(lookup)) : end({ ...order, discard }, lookup));
-  ledger.record('fired', id, { kept, trees, ...(title && { title }) });
+  const { kept, ...rest } = await (host ? visit(host, { act: 'end', ...order, discard }, answers(lookup)) : end({ ...order, discard }, lookup));
+  ledger.record('fired', id, { kept, ...rest, ...(title && { title }) });
   return { id, kept };
-}
-// The same, on whichever computer this runs. Where the worker sat is forgotten as soon as it stops.
+});
+// The same, on whichever computer this runs. Where the worker sat is forgotten as soon as it stops. Its conversation and its last tree are
+// kept for when it is hired again, see rehire.js.
 export async function end({ id, home, discard }, lookup) {
-  const trees = await treesOf(id, home);
-  await claude.stop(id); return { trees, kept: await clear(id, trees, lookup, discard) };
+  const trees = await treesOf(id, home), session = claude.conversationOf(id, (await claude.list()).find(s => s.id === id)), at = (await Promise.all(trees.map(t => treeAt(t).catch(() => null)))).findLast(Boolean), last = at ? { repo: at.repo, dir: at.dir, branch: at.branch } : null;
+  await claude.stop(id); return { trees, session, last, kept: await clear(id, trees, lookup, discard) };
 }
 
 // Tries again what was kept. Returns why something still is, or null once the session and its trees are gone.

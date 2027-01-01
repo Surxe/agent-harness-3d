@@ -16,6 +16,7 @@ import { linkToken } from '../core/saved.js';
 import { purgeThere, sweep, sweepThere, sweeps } from '../core/sweep.js';
 import { purge } from '../core/trash.js';
 import { hostOf, hosts as servers, lastLook, locate, look as lookAt, projectsThere, quote, viewer } from '../core/server.js';
+import { former, rehire } from '../core/rehire.js';
 import { openTodos } from '../core/todos.js';
 import { trim } from '../core/trim.js';
 import { fire, hire, list, losses } from '../core/workers.js';
@@ -53,6 +54,7 @@ export async function serve({ port = 4173, log = console.log, standby } = {}) {
       if (req.method === 'GET') {
         if (url.pathname === '/build') return send(200, buildId(), 'text/plain');
         if (url.pathname === '/api/todos') return send(200, JSON.stringify(await openTodos()));
+        if (url.pathname === '/api/former') return send(200, JSON.stringify(await former()));
         if (url.pathname === '/api/losses') return send(200, JSON.stringify(await losses(url.searchParams.get('id'))));
         const name = url.pathname === '/' ? 'index.html' : path.basename(url.pathname), full = path.join(DIST, name);
         if (name === 'index.html' && fs.existsSync(full)) return send(200, fs.readFileSync(full, 'utf8').replaceAll('__BUILD__', buildId()), TYPES['.html']);
@@ -65,6 +67,7 @@ export async function serve({ port = 4173, log = console.log, standby } = {}) {
         const w = await hire({ project: body.project, prompt: body.prompt?.trim(), todos: body.todos, model: body.model || undefined, permissionMode: body.permissionMode || undefined });
         await refresh(); return send(200, JSON.stringify(w));
       }
+      if (url.pathname === '/api/rehire') { const w = await rehire(String(body.id)); await refresh(); return send(200, JSON.stringify(w)); }
       if (url.pathname === '/api/fire') { const w = read().get(body.id), r = await fire(body.id, undefined, Array.isArray(body.discard) ? body.discard : []); await refresh(); if (hostOf(w)) cleanThere(hostOf(w), [w.project]); else clean([w.project]); return send(200, JSON.stringify(r)); }
       if (url.pathname === '/api/interrupt') { await interrupt(body.id, screens); await refresh(); return send(200, '{}'); }
       if (url.pathname === '/api/merged') { if (body.action === 'dismiss') dismiss(body.repo); else afterMerges('--repo', String(body.repo)); await refresh(); return send(200, '{}'); }

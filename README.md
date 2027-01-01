@@ -29,6 +29,7 @@ Workers also have the `office` command:
 | `office spawn --todo t-0279` | Starts from an open todo. Repeat it for more, and add a prompt if you like |
 | `office trim --dry-run` | Which trees would go to the trash, here and on the server |
 | `office merged` | Finish up after merged pull requests. See [After a merge](#after-a-merge) |
+| `office rehire` | Who can be [brought back](#bringing-a-worker-back). With an id or a short name, bring that one back |
 | `office context` | How many tokens the session running it has used |
 
 | Key | In the room |
@@ -38,6 +39,7 @@ Workers also have the `office` command:
 | O | See the whole room |
 | Enter | Open the worker's terminal |
 | H, T | Hire, hire from todos |
+| R | Bring back a fired or failed worker |
 | 1, 2, 3 | Take the dart gun, pistol or shotgun |
 | F | Shoot the worker in front of you |
 | M | Motion: smooth, fast or instant |
@@ -64,6 +66,20 @@ locked on purpose, still stays.
 
 Discarded trees also go to the [trash](#trees) for 14 days. Files are in `tree/` there. To get back commits that were nowhere else, run
 `git fetch <folder in the trash>/commits.bundle HEAD` in the repo. A submodule's own git data is in `modules/`.
+
+## Bringing a worker back
+
+Press Rehire at the bottom left (or R) to see who failed or was fired, by title, and pick one. It returns with its name and its
+conversation, and waits for you to say something.
+
+- It gets its last tree back, on the branch it had, if that branch is on GitHub and not merged. Otherwise it starts in a new tree. If its
+  tree was kept when it was fired, it is back in that one. What the shotgun discarded stays in the [trash](#trees).
+- After `/clear`, it is the later conversation that comes back.
+- A conversation never has two workers. If it is still open somewhere, in a terminal for example, the list says in which process, and the worker
+  cannot come back until that is closed.
+- Claude deletes conversations after about 30 days. Those, and workers who were never told anything, are not listed.
+
+Workers on a [server](#workers-on-a-server) come back there.
 
 ## Machine settings
 
@@ -171,6 +187,7 @@ only once it knows the pull request completes that todo. Starting from a todo do
 | `src/core/after.js`, `checkout.js` | What follows a merge |
 | `src/core/server.js`, `visit.js` | Workers on a server: the ssh side, and what runs there |
 | `src/core/todos.js` | Reads todos and writes them into a worker's prompt |
+| `src/core/rehire.js` | Brings back fired and failed workers |
 | `src/core/recover.js` | Brings workers back after a reboot |
 | `src/server/` | The local web server and terminal connections |
 | `src/server/interrupt.js`, `pty.js` | The dart, and opening terminals |

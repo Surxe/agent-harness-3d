@@ -31,14 +31,19 @@ export const read = () => fold().workers;
 // Pull requests by address, whoever made them. Two sessions can share one after a resume, so merges belong to the address.
 export const prs = () => fold().prs;
 function fold() {
-  const workers = new Map(), taken = new Set(), prs = new Map();
+  const workers = new Map(), taken = new Set(), prs = new Map(), sit = far => { let desk = far ? -1 : 0; while (taken.has(desk)) desk += far ? -1 : 1; taken.add(desk); return desk; };
   let text = '';
   try { text = fs.readFileSync(file(), 'utf8'); } catch (e) { if (e.code !== 'ENOENT') throw e; }
   for (const line of text.split('\n')) {
     if (!line) continue;
     const { type, id, at, ...data } = JSON.parse(line);
-    if (type === 'hired') { const far = data.host && data.host !== 'local', step = far ? -1 : 1; let desk = far ? -1 : 0; while (taken.has(desk)) desk += step; taken.add(desk); workers.set(id, { id, hiredAt: at, desk, prs: [], ...data }); }
+    if (type === 'hired') { workers.set(id, { id, hiredAt: at, desk: sit(data.host && data.host !== 'local'), prs: [], ...data }); }
     else if (type === 'leaving' && workers.has(id)) workers.get(id).leavingAt = at;
+    // Back after being fired, or after its session failed. Its id is new if its conversation was another one by then.
+    else if (type === 'rehired' && workers.has(data.from)) {
+      const w = workers.get(data.from), far = w.host && w.host !== 'local'; if (w.id !== id) { workers.delete(w.id); w.was = [...(w.was ?? []), w.id]; for (const p of w.prs) p.by.push(id); }
+      Object.assign(w, { id, rehiredAt: at, session: data.session, firedAt: null, leavingAt: null, movingAt: null, kept: null, desk: w.desk ?? sit(far) }); workers.set(id, w);
+    }
     else if (type === 'moving' && workers.has(id)) workers.get(id).movingAt = at;
     else if (type === 'moved' && workers.has(id)) workers.get(id).movingAt = null;
     else if (type === 'pr') {

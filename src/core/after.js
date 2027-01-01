@@ -2,13 +2,12 @@
 // up to date. Its tree is left to the sweep, and the worker stays. This runs as a process of its own, `office merged`, so
 // that restarting the office never cuts a deploy off halfway. The ledger says how far each pull request got.
 import { execFile } from 'node:child_process';
-import fs from 'node:fs';
-import path from 'node:path';
 import * as claude from './claude.js';
 import { defaultBranch, findCheckout, update } from './checkout.js';
 import { config } from './config.js';
 import * as ledger from './ledger.js';
 import { pullRequest } from './merged.js';
+import { lock } from './saved.js';
 
 const RETRY_MS = 60 * 60_000;
 // Off until the config says otherwise, because it can deploy. `office merged` works either way.
@@ -24,22 +23,12 @@ const run = (cmd, args) => new Promise(ok => execFile(cmd, args, { timeout: 20 *
 // The script's own STOP lines say what is wrong. It can also fail without one.
 const stops = r => { const said = r.lines.filter(l => /\bSTOP:/.test(l)); return said.length ? said : r.failed ? [r.lines.at(-1) ?? r.why] : []; };
 
-// One at a time on this computer, also with two offices open. A lock whose process is gone does not count.
-function lock() {
-  const file = path.join(ledger.stateDir(), 'merging.lock');
-  for (let i = 0; i < 2; i++) try { fs.writeFileSync(file, String(process.pid), { flag: 'wx', mode: 0o600 }); return () => fs.rmSync(file, { force: true }); } catch (e) {
-    if (e.code !== 'EEXIST') throw e;
-    const pid = Number(fs.readFileSync(file, 'utf8')); if (pid && claude.alive(pid)) return null; fs.rmSync(file, { force: true });
-  }
-  return null;
-}
-
 // Looks for merges, and with `act` does what comes after them. `repo` tries that repo again now, or `all` of them; otherwise one that is stuck waits an hour.
 // Returns null if another process is at it.
 export async function afterMerges({ act = settles(), repo = null, all = false, lookup = pullRequest } = {}) {
   const book = [...ledger.read().values()]; for (const w of book) if (!w.firedAt || w.kept) noticePrs(w);
   if (![...ledger.prs().values()].some(p => !p.mergedAt || (act && !p.settledAt))) return [];
-  const unlock = lock(); if (!unlock) return null;
+  const unlock = lock('merging'); if (!unlock) return null;
   try {
     // One that was closed can be opened again, but after its worker is gone nobody will.
     const employed = new Set(book.filter(w => !w.firedAt).map(w => w.id)), asked = [...ledger.prs().values()].filter(p => !p.mergedAt && (!p.closed || p.by.some(id => employed.has(id)))), notes = [];

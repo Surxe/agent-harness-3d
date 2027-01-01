@@ -11,8 +11,8 @@
   <p id="notice" role="status" hidden></p>
   <div id="unfinished" role="status"></div>
   <nav id="workers" aria-label="Workers"></nav>
-  <footer><details id="help"><summary aria-label="Keys and settings" title="Keys and settings">?</summary>
-    <div class="room-only"><p><kbd>Tab</kbd> next desk <kbd>Shift Tab</kbd> back</p><p><kbd>N</kbd> next waiting <kbd>O</kbd> overview</p><p><kbd>Enter</kbd> terminal <kbd>H</kbd> hire <kbd>T</kbd> todos <kbd>F</kbd> shoot</p><p><kbd>1</kbd> dart: interrupt <kbd>2</kbd> pistol: fire</p><p><kbd>3</kbd> shotgun: fire and discard its trees</p>
+  <footer><button id="from-former" title="Bring back someone who was fired or failed">Rehire</button><details id="help"><summary aria-label="Keys and settings" title="Keys and settings">?</summary>
+    <div class="room-only"><p><kbd>Tab</kbd> next desk <kbd>Shift Tab</kbd> back</p><p><kbd>N</kbd> next waiting <kbd>O</kbd> overview</p><p><kbd>Enter</kbd> terminal <kbd>H</kbd> hire <kbd>T</kbd> todos <kbd>R</kbd> rehire</p><p><kbd>F</kbd> shoot with what you hold</p><p><kbd>1</kbd> dart: interrupt <kbd>2</kbd> pistol: fire</p><p><kbd>3</kbd> shotgun: fire and discard its trees</p>
       <label><kbd>M</kbd> motion <select id="motion"><option>smooth</option><option>fast</option><option>instant</option></select></label></div>
     <div><p>In a terminal: <kbd>Ctrl Shift ←/→</kbd> swap</p><p><kbd>Ctrl Shift ↓</kbd> next waiting <span class="room-only"><kbd>Ctrl Shift ↑</kbd> close</span></p></div>
   </details></footer>
@@ -25,6 +25,12 @@
 <dialog id="losses" aria-labelledby="losses-title"><form method="dialog">
   <h1 id="losses-title"></h1><div id="loss-list" tabindex="0" aria-label="What will be lost"></div><p id="loss-note"></p>
   <div class="row"><button type="button" value="no">Cancel</button><button class="danger" disabled>Fire and discard</button></div>
+</form></dialog>
+<dialog id="former" aria-labelledby="former-title"><form method="dialog">
+  <h1 id="former-title">Bring someone back</h1>
+  <input name="find" type="search" placeholder="Find by title, name or project" aria-label="Find a worker" autocomplete="off">
+  <div id="former-list" role="group" aria-label="Fired and failed workers"></div>
+  <div class="row"><p id="former-note" role="status"></p><button type="button" value="no">Cancel</button></div>
 </form></dialog>
 <dialog id="todos" aria-labelledby="todos-title"><form method="dialog">
   <h1 id="todos-title">Start from todos</h1>

@@ -2,7 +2,7 @@
 import { execFile } from 'node:child_process';
 
 export const slug = url => url.match(/github\.com[:/]([^/]+\/[^/]+?)(?:\.git)?\/?$/i)?.[1].toLowerCase();
-const pullRequests = (cwd, branch) => new Promise((resolve, reject) =>
+export const pullRequests = (cwd, branch) => new Promise((resolve, reject) =>
   execFile(process.env.OFFICE_GH ?? 'gh', ['pr', 'list', '--head', branch, '--state', 'all', '--json', 'number,state,headRefOid'], { cwd, timeout: 20_000 }, (err, out, stderr) =>
     (err ? reject(new Error(`GitHub could not be asked: ${stderr.trim().split('\n')[0] || err.message}`)) : resolve(JSON.parse(out)))));
 
