@@ -72,6 +72,17 @@ export function transcripts() {
   for (const d of files('projects')) for (const f of files('projects', d)) if (/^[0-9a-f-]{36}\.jsonl$/.test(f)) { const at = home('projects', d, f), id = f.slice(0, -6); if (!found.has(id) || age(at) > age(found.get(id))) found.set(id, at); }
   return found;
 }
+// Whether the last turn of a session ran to its end. Claude leaves one that says someone else is still working on "working", which is also
+// how an interrupted one looks. Only the conversation tells them apart: a finished turn closes with a line of its own.
+export function turnEnded(id) {
+  try {
+    const s = stateOf(id); if ('turnEnded' in s) return s.turnEnded; // Looked up on its server, see server.js.
+    const name = `${s.resumeSessionId ?? s.sessionId}.jsonl`, file = files('projects').map(d => home('projects', d, name)).map(f => ({ f, at: fs.statSync(f, { throwIfNoEntry: false })?.mtimeMs })).filter(x => x.at).sort((a, b) => b.at - a.at)[0]?.f; if (!file) return false;
+    const size = fs.statSync(file).size, b = Buffer.alloc(Math.min(server.TAIL, size)), fd = fs.openSync(file); try { fs.readSync(fd, b, 0, b.length, size - b.length); } finally { fs.closeSync(fd); }
+    // Quotes inside a message are escaped, so this cannot match what someone wrote.
+    return !!b.toString().split('\n').findLast(l => new RegExp(server.TURNS).test(l))?.includes('"subtype":"turn_duration"');
+  } catch { return false; }
+}
 // Its last title and the first thing that was asked in it. Only the ends are read, because these files can be very long.
 export function about(file) {
   const END = 1 << 20, size = fs.statSync(file).size, fd = fs.openSync(file), read = from => { const b = Buffer.alloc(Math.min(END, size)); return b.toString('utf8', 0, fs.readSync(fd, b, 0, b.length, from)); };

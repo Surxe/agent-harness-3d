@@ -62,7 +62,7 @@ export async function list({ fresh = true } = {}) {
     // For a moment after the start Claude has not written down anything.
     const fresh = started || !(title || doing || asking);
     // Claude counts a new worker in its own tree as working, even while it sits there without a task.
-    const quiet = s?.state === 'working' && s.status === 'idle', state = quiet && (fresh || resting) ? 'blocked' : s?.state, paused = quiet && resting && (!fresh || !!w.prompt);
+    const quiet = s?.state === 'working' && s.status === 'idle', over = quiet && resting && !fresh && claude.turnEnded(w.id), state = over ? 'done' : quiet && (fresh || resting) ? 'blocked' : s?.state, paused = quiet && resting && !over && (!fresh || !!w.prompt);
     // Brought back, it waits to be told what to do. Its old task is not what it is doing.
     const back = fresh && !!w.rehiredAt;
     return {
