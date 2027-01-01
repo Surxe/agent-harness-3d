@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 const dir = process.env.FAKE, [cmd, id, ...more] = process.argv.slice(2), args = process.argv.slice(2);
 const state = JSON.parse(fs.readFileSync(path.join(dir, 'state.json'))), agents = path.join(dir, 'agents');
-fs.appendFileSync(path.join(dir, 'calls'), JSON.stringify({ args, cwd: process.cwd(), session: process.env.CLAUDE_CODE_SESSION_ID ?? null }) + '\n');
+fs.appendFileSync(path.join(dir, 'calls'), JSON.stringify({ args, cwd: process.cwd(), session: process.env.CLAUDE_CODE_SESSION_ID ?? null, path: process.env.PATH }) + '\n');
 const file = i => path.join(agents, `${i}.json`), load = i => { try { return JSON.parse(fs.readFileSync(file(i))); } catch { return null; } };
 // Claude keeps its own line about each session in a second file.
 const save = a => { const job = path.join(dir, 'claude/jobs', a.id); fs.mkdirSync(job, { recursive: true }); fs.writeFileSync(path.join(job, 'state.json'), JSON.stringify({ state: a.state, detail: a.detail, needs: a.needs })); fs.writeFileSync(`${file(a.id)}.${process.pid}`, JSON.stringify(a)); fs.renameSync(`${file(a.id)}.${process.pid}`, file(a.id)); };

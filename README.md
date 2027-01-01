@@ -12,8 +12,16 @@ Or `node bin/office.js up` starts it in the background, unless it is already run
 what a desktop icon should run. `office down` stops it. Its log is in `~/.local/state/agent-office/`.
 
 Pick a project and press Hire, then tell the worker what to do in its terminal. To hire one with a task already
-set, or on another model, use a shell: `node bin/office.js spawn "<prompt>"`. Inside a worker in this
-project, `/hire <task>` does the same. Claude is not told about it until you type it.
+set, or on another model, use a shell: `node bin/office.js spawn "<prompt>"`.
+
+Every worker can hire too, in any project: type `/office:hire <task>`. Claude is not told about it until you type it.
+Workers also have the `office` command:
+
+| Command | What it does |
+|---|---|
+| `office spawn --base <branch> "<prompt>"` | The new tree starts from that branch, for work that builds on an open pull request |
+| `office spawn - < file` | Takes a long prompt from stdin |
+| `office context` | How many tokens the session running it has used |
 
 | Key | In the room |
 |---|---|
@@ -64,7 +72,8 @@ to try one next to your office, run `npm run dev -- --port 4174` in that tree. I
 ## Trees
 
 
-Every hire in a git project starts in `.claude/worktrees/<name>`, branched from the default branch on GitHub.
+Every hire in a git project starts in `.claude/worktrees/<name>`, branched from the default branch on GitHub, or from
+the branch given with `--base`.
 Local commits and uncommitted files are not in it. A folder that is not a git
 repo has nothing to branch, so workers hired there share it and get no tree. There is no cleanup command to run:
 
@@ -80,6 +89,7 @@ repo has nothing to branch, so workers hired there share it and get no tree. The
 | `bin/office.js` | The `office` command |
 | `src/core/` | Hiring, firing, trimming and the ledger. No dependencies |
 | `src/core/claude.js` | The only file that runs the Claude CLI |
+| `plugin/` | What every worker is given: the `office` command and `/office:hire` |
 | `src/core/recover.js` | Brings workers back after a reboot |
 | `src/server/` | The local web server and terminal connections |
 | `src/server/dev.js` | Swaps in new code for `npm run dev` |

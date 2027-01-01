@@ -3,6 +3,7 @@ import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 export const CLAUDE = process.env.OFFICE_CLAUDE ?? 'claude';
 
@@ -14,11 +15,15 @@ export function cleanEnv(env = process.env) {
   return out;
 }
 
+// What every worker gets, whatever project it is in: the `office` command and /office:hire.
+export const PLUGIN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../plugin');
+function workerEnv() { const env = cleanEnv(); return { ...env, PATH: `${path.join(PLUGIN, 'bin')}:${env.PATH}` }; }
+
 export class ClaudeError extends Error {}
 
-export function run(args, { cwd, timeout = 60_000 } = {}) {
+export function run(args, { cwd, timeout = 60_000, env = cleanEnv() } = {}) {
   return new Promise((resolve, reject) => {
-    execFile(CLAUDE, args, { cwd, env: cleanEnv(), timeout, maxBuffer: 16 << 20 }, (err, stdout, stderr) => {
+    execFile(CLAUDE, args, { cwd, env, timeout, maxBuffer: 16 << 20 }, (err, stdout, stderr) => {
       if (!err) return resolve(stdout);
       const text = `${stdout}\n${stderr}`.trim() || err.message;
       const error = new ClaudeError(text);
@@ -46,21 +51,24 @@ export async function stop(id) {
   await run(['stop', id]);
   for (let i = 0; pid && i < 100 && alive(pid); i++) await new Promise(r => setTimeout(r, 100));
 }
-const alive = pid => { try { process.kill(pid, 0); return true; } catch { return false; } };
+export const alive = pid => { try { process.kill(pid, 0); return true; } catch { return false; } };
 export const logs = id => run(['logs', id]);
 // Starts a dead session's process again. It waits for input; an unfinished task is not picked up.
-export const wake = id => run(['respawn', id]);
+export const wake = id => run(['respawn', id], { env: workerEnv() });
 // Continues a dead session under the same id, with the options it was hired with.
-export const carryOn = ({ sessionId, cwd }, prompt) => run(['--bg', '--resume', sessionId, '--', prompt], { cwd });
+export const carryOn = ({ sessionId, cwd }, prompt) => run(['--bg', '--resume', sessionId, '--', prompt], { cwd, env: workerEnv() });
 export const remove = (id, extra = []) => run(['rm', id, ...extra]);
 
 export async function startBackground({ cwd, name, tree, model, permissionMode, prompt }) {
-  const args = ['--bg', '--name', name];
+  const args = ['--bg', '--name', name, '--plugin-dir', PLUGIN];
+  // Claude's service hands PATH on to a worker but not other variables. Without this one, a worker of an office that
+  // keeps its own state would hire into the default office.
+  if (process.env.OFFICE_STATE_DIR) args.push('--settings', JSON.stringify({ env: { OFFICE_STATE_DIR: process.env.OFFICE_STATE_DIR } }));
   if (tree) args.push('--worktree', name);
   if (model) args.push('--model', model);
   if (permissionMode) args.push('--permission-mode', permissionMode);
   if (prompt) args.push('--', prompt);
-  const out = await run(args, { cwd });
+  const out = await run(args, { cwd, env: workerEnv() });
   const id = out.match(/backgrounded\s*·\s*([0-9a-f]{8})/)?.[1];
   if (!id) throw new ClaudeError(`Claude started, but its id was not in the output:\n${out}`);
   return id;

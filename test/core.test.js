@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -81,6 +81,14 @@ test('a tree another session is using is kept', async () => {
   const home = await movedAway(); set({ agents: [{ id: 'cccccccc', pid: 1, cwd: home }] }); assert.match((await fire('aaaaaaaa')).kept, /another session/); assert.ok(fs.existsSync(home));
 });
 
+test('a tree locked by a process that is just ending goes once it has ended', async () => {
+  const home = await movedAway(), ending = spawn('sleep', ['0.5']); git('worktree', 'lock', home, '--reason', `claude session boris (pid ${ending.pid} start 1)`);
+  assert.equal((await fire('aaaaaaaa')).kept, null); assert.ok(!fs.existsSync(home));
+});
+test('a tree someone else locked is kept', async () => {
+  const home = await movedAway(); git('worktree', 'lock', home, '--reason', 'mine'); assert.match((await fire('aaaaaaaa')).kept, /locked/); assert.ok(fs.existsSync(home));
+});
+
 async function finished(refuse) {
   const tree = path.join(repo, 'wt'); await hire({ project: repo }); git('worktree', 'add', '-q', '-b', 'work', tree);
   execFileSync('git', ['-C', tree, '-c', 'user.name=t', '-c', 'user.email=t@localhost', 'commit', '-q', '--allow-empty', '-m', 'work']);
@@ -126,4 +134,38 @@ test('without a config the default is this repo, and a broken one says where it 
 test('a new worker without a task needs you, even when Claude says it is working', async () => {
   const w = await hire({ project: repo }), job = path.join(process.env.CLAUDE_CONFIG_DIR, 'jobs', w.id), shows = async (status, detail) => { set({ agents: [{ id: w.id, pid: 1, state: 'working', status }] }); fs.writeFileSync(path.join(job, 'state.json'), JSON.stringify({ detail })); return (await list())[0].status; };
   fs.mkdirSync(job, { recursive: true }); assert.equal(await shows('idle', 'starting…'), 'needs'); assert.equal(await shows('busy', 'starting…'), 'working'); assert.equal(await shows('idle', 'waiting for a build'), 'working');
+});
+
+const commit = (where, msg) => execFileSync('git', ['-C', where, '-c', 'user.name=t', '-c', 'user.email=t@localhost', 'commit', '-q', '--allow-empty', '-m', msg]);
+test('a worker can start from a branch that is not merged yet', async () => {
+  const bare = path.join(dir, 'remote.git'); execFileSync('git', ['init', '-q', '--bare', bare]); git('remote', 'add', 'origin', bare);
+  git('checkout', '-q', '-b', 'step-1'); commit(repo, 'pushed'); git('push', '-q', 'origin', 'step-1'); const pushed = git('rev-parse', 'HEAD'); commit(repo, 'local only'); git('checkout', '-q', 'main');
+  const w = await hire({ project: repo, base: 'step-1' }), tree = path.join(repo, '.claude/worktrees', w.name), at = (...a) => execFileSync('git', ['-C', tree, ...a], { encoding: 'utf8' }).trim();
+  assert.equal(at('rev-parse', 'HEAD'), pushed); assert.equal(at('branch', '--show-current'), `worktree-${w.name}`);
+  assert.throws(() => execFileSync('git', ['-C', tree, 'rev-parse', '@{upstream}'], { stdio: 'pipe' }), 'a plain push must not go to the base branch');
+  const { args } = calls().at(-1); assert.equal(args[args.indexOf('--worktree') + 1], w.name); assert.equal((await list())[0].base, 'step-1');
+});
+test('a hire from a branch that fails leaves nothing behind', async () => {
+  git('branch', 'step-1'); await assert.rejects(hire({ project: repo, base: 'nope' }), /no branch nope/); await assert.rejects(hire({ project: dir, base: 'step-1' }), /not a git repo/);
+  set({ untrusted: true }); await assert.rejects(hire({ project: repo, base: 'step-1' }), e => e.untrusted);
+  assert.equal(git('branch', '--list', 'worktree-*'), ''); assert.equal(git('worktree', 'list').split('\n').length, 1); assert.equal(ledger.read().size, 0);
+  set({ nextId: 'aaaaaaaa' }); assert.equal((await hire({ project: repo, base: 'step-1' })).name, 'boris');
+});
+
+const office = (args, { input, env } = {}) => execFileSync(process.execPath, [path.join(HERE, '../bin/office.js'), ...args], { encoding: 'utf8', input, env: { ...process.env, ...env } });
+test('every worker can hire another one, whatever project it is in', async () => {
+  await hire({ project: dir }); const [c] = calls(), plugin = c.args[c.args.indexOf('--plugin-dir') + 1], bin = path.join(plugin, 'bin');
+  assert.equal(c.path.split(':')[0], bin); assert.ok(fs.existsSync(path.join(plugin, 'skills/hire/SKILL.md'))); assert.match(fs.readFileSync(path.join(plugin, 'skills/hire/SKILL.md'), 'utf8'), /^disable-model-invocation: true$/m);
+  assert.equal(JSON.parse(c.args[c.args.indexOf('--settings') + 1]).env.OFFICE_STATE_DIR, process.env.OFFICE_STATE_DIR, 'it must hire into the same office');
+  // The command as a worker would run it, hiring with a long prompt from stdin.
+  set({ nextId: 'bbbbbbbb' }); const prompt = 'First line\n\n"Quoted" $HOME `tick`';
+  execFileSync(path.join(bin, 'office'), ['spawn', '--project', repo, '--permission-mode', 'auto', '-'], { input: `${prompt}\n`, env: { ...process.env, CLAUDE_CODE_SESSION_ID: 'aaaaaaaa-1111' } });
+  const { args } = calls().filter(x => x.args[0] === '--bg').at(-1); assert.equal(args.at(-1), prompt); assert.equal(args[args.indexOf('--permission-mode') + 1], 'auto'); assert.equal((await list()).at(-1).parentName, 'boris');
+});
+test('a session can see how full its context is', () => {
+  const at = path.join(dir, 'claude/projects/p'), usage = (n, more) => JSON.stringify({ type: 'assistant', ...more, message: { usage: { input_tokens: 1, cache_read_input_tokens: n, cache_creation_input_tokens: 10, output_tokens: 9 } } });
+  fs.mkdirSync(at, { recursive: true }); fs.writeFileSync(path.join(at, 's1.jsonl'), [usage(5), usage(199_980), usage(7, { isSidechain: true }), '{"type":"user"}', '{"half'].join('\n'));
+  assert.match(office(['context'], { env: { CLAUDE_CODE_SESSION_ID: 's1' } }), /^200000 tokens, 20\.0% of 1000000/);
+  assert.match(office(['context', '--window', '400000'], { env: { CLAUDE_CODE_SESSION_ID: 's1' } }), /50\.0%/);
+  assert.throws(() => execFileSync(process.execPath, [path.join(HERE, '../bin/office.js'), 'context'], { stdio: 'pipe', env: { ...process.env, CLAUDE_CODE_SESSION_ID: 'nobody' } }), /No transcript/);
 });
