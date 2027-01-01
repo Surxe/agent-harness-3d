@@ -14,7 +14,7 @@ import { listProjects } from '../core/projects.js';
 import { recover, remember } from '../core/recover.js';
 import { canJoin, prs, read } from '../core/ledger.js';
 import { linkToken } from '../core/saved.js';
-import { sweep, sweeps } from '../core/sweep.js';
+import { purgeThere, sweep, sweepThere, sweeps } from '../core/sweep.js';
 import { purge } from '../core/trash.js';
 import { hostOf, hosts as servers, lastLook, locate, look as lookAt, projectsThere, quote, viewer } from '../core/server.js';
 import { openTodos } from '../core/todos.js';
@@ -63,7 +63,7 @@ export async function serve({ port = 4173, log = console.log, standby } = {}) {
         const w = await hire({ project: body.project, prompt: body.prompt?.trim(), todos: body.todos, model: body.model || undefined, permissionMode: body.permissionMode || undefined });
         await refresh(); return send(200, JSON.stringify(w));
       }
-      if (url.pathname === '/api/fire') { const project = read().get(body.id)?.project, r = await fire(body.id); await refresh(); clean([project]); return send(200, JSON.stringify(r)); }
+      if (url.pathname === '/api/fire') { const w = read().get(body.id), r = await fire(body.id); await refresh(); if (hostOf(w)) cleanThere(hostOf(w), [w.project]); else clean([w.project]); return send(200, JSON.stringify(r)); }
       if (url.pathname === '/api/merged') { if (body.action === 'dismiss') dismiss(body.repo); else afterMerges('--repo', String(body.repo)); await refresh(); return send(200, '{}'); }
       send(404, '{}');
     } catch (e) { send(e.untrusted ? 409 : 500, JSON.stringify({ error: e.message, untrusted: !!e.untrusted })); }
@@ -92,11 +92,21 @@ export async function serve({ port = 4173, log = console.log, standby } = {}) {
   let cleaning = Promise.resolve(), swept = 0;
   const clean = projects => (cleaning = cleaning.then(async () => {
     try {
-      const gone = await trim(); await purge();
+      const gone = await trim({ at: null }); await purge();
       if (sweeps() && (projects || Date.now() - swept >= SWEEP_MS)) { if (!projects) swept = Date.now(); gone.push(...(await sweep({ projects })).filter(t => t.gone).map(t => t.name)); }
       if (gone.length) { log(`Trimmed: ${gone.join(', ')}`); await refresh(); }
     } catch (e) { log(`Trim failed: ${e.message}`); }
   }));
+  // The same on each server, in a line of its own, because one that answers slowly must not hold up this computer.
+  let cleaningThere = Promise.resolve(), sweptThere = new Map();
+  const cleanThere = (host, projects) => (cleaningThere = cleaningThere.then(async () => {
+    try {
+      if (closing || lastLook(host)?.away) return; const gone = await trim({ at: host });
+      if (projects ? sweeps() : Date.now() - (sweptThere.get(host) ?? 0) >= SWEEP_MS) { if (sweeps()) gone.push(...(await sweepThere(host, { projects })).trees.filter(t => t.gone).map(t => t.name)); else await purgeThere(host); if (!projects) sweptThere.set(host, Date.now()); }
+      if (gone.length) { log(`Trimmed: ${gone.join(', ')}`); await refresh(); }
+    } catch (e) { log(`Trim on ${host} failed: ${e.message}`); }
+  }));
+  const cleanAll = () => { clean(); for (const h of servers()) cleanThere(h); };
 
   // What follows a merge can take minutes and deploys to other computers, so it is a process of its own that outlives this one.
   let settling = null, merged = 0;
@@ -106,7 +116,7 @@ export async function serve({ port = 4173, log = console.log, standby } = {}) {
     settling.once('error', e => { settling = null; log(`Could not look for merges: ${e.message}`); });
     settling.once('exit', () => {
       settling = null; const now = [...prs().values()].filter(p => p.mergedAt).length;
-      refresh().catch(() => {}); if (now > merged) { swept = 0; clean(); } merged = now; // Its tree can go now.
+      refresh().catch(() => {}); if (now > merged) { swept = 0; sweptThere.clear(); cleanAll(); } merged = now; // Its tree can go now.
     });
   }
 
@@ -142,7 +152,7 @@ export async function serve({ port = 4173, log = console.log, standby } = {}) {
   try { const back = await recover(log); if (back.length) log(`Brought back after a restart: ${back.join(', ')}`); } catch (e) { log(`Could not check for lost workers: ${e.message}`); }
   recovered = true; polled = 0; await look();
   await new Promise((ok, bad) => server.once('error', bad).listen(port, '127.0.0.1', ok));
-  const poll = setInterval(look, POLL_MS), trimmer = setInterval(() => clean(), TRIM_MS), merger = setInterval(() => afterMerges(), MERGE_MS); merged = [...prs().values()].filter(p => p.mergedAt).length; clean(); afterMerges();
+  const poll = setInterval(look, POLL_MS), trimmer = setInterval(cleanAll, TRIM_MS), merger = setInterval(() => afterMerges(), MERGE_MS); merged = [...prs().values()].filter(p => p.mergedAt).length; cleanAll(); afterMerges();
   const far = setInterval(lookFar, FAR_TICK_MS); lookFar();
   const link = `http://127.0.0.1:${server.address().port}/?token=${token}`; log(`Office open: ${link}`);
   // Lets go of the port and the pages at once, but finishes a hire or a firing that is under way.
@@ -150,7 +160,7 @@ export async function serve({ port = 4173, log = console.log, standby } = {}) {
     closing = true; clearInterval(far); clearInterval(poll); clearInterval(trimmer); clearInterval(merger); screens.stop();
     const done = new Promise(ok => server.close(ok)), idle = setInterval(() => server.closeIdleConnections(), 50), force = setTimeout(() => server.closeAllConnections(), DRAIN_MS);
     for (const c of wss.clients) { c.close(1012, 'Office restarting'); setTimeout(() => c.terminate(), 200); }
-    await done; clearInterval(idle); clearTimeout(force); await cleaning;
+    await done; clearInterval(idle); clearTimeout(force); await cleaning; await Promise.race([cleaningThere, new Promise(ok => setTimeout(ok, 5000))]); // What is under way there finishes without us.
   }
   return { link, close, setProblem: text => { problem = text; publish(); } };
 }

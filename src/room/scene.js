@@ -1,8 +1,9 @@
 // Draws the Bullpen. It is told who works here and where to look, and owns nothing else.
 import * as THREE from 'three';
-import { BACK_Z, GAP, deskPose, overviewOf, pairsFor, viewOf } from './desks.js';
+import { BACK_Z, GAP, deskPose, farPairsFor, isFar, overviewOf, pairsFor, viewOf } from './desks.js';
 import { animate, ball, box, person, pistol, post } from './figures.js';
 import { canvasTexture, drawScreen, drawSign } from './monitors.js';
+import { createServerRoom } from './server.js';
 import { SPEEDS, plan } from './travel.js';
 
 const SCREEN = { x: 0.35, y: 1.72, z: -0.75, w: 1.9, h: 1.14 }, SEAT = { x: -0.72, z: 0.25 }, TALL = 5, FRONT = -3, REAR = BACK_Z + 3;
@@ -17,24 +18,27 @@ export function createRoom(parent, { onPick, onArrive }) {
 
   // ---- the building. One-sided walls, so the overview can look in from outside.
   const slab = (color, w, h) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshStandardMaterial({ color, roughness: 0.9 })); m.scale.set(w, h, 1); m.receiveShadow = true; scene.add(m); return m; };
-  const floor = slab('#6d7f86', 1, REAR - FRONT), aisle = slab('#c08a4a', 1, 1.5), front = slab('#e8e0d0', 1, TALL), rear = slab('#e8e0d0', 1, TALL), left = slab('#d8cfbd', REAR - FRONT, TALL), right = slab('#d8cfbd', REAR - FRONT, TALL);
+  const floor = slab('#6d7f86', 1, REAR - FRONT), aisle = slab('#c08a4a', 1, 1.5), front = slab('#e8e0d0', 1, TALL), rear = slab('#e8e0d0', 1, TALL), plain = new THREE.Color('#d8cfbd'), left = slab('#d8cfbd', REAR - FRONT, TALL), right = slab('#d8cfbd', REAR - FRONT, TALL);
   floor.rotation.x = aisle.rotation.x = -Math.PI / 2; rear.rotation.y = Math.PI; left.rotation.y = Math.PI / 2; right.rotation.y = -Math.PI / 2;
   const plants = [0, 1].map(() => { const g = new THREE.Group(); for (const z of [FRONT + 0.8, REAR - 0.8]) { g.add(post(0.28, 0.6, '#b5563a', 0, 0.3, z)); for (let i = 0; i < 5; i++) g.add(ball(0.32, '#3f8a4c', Math.sin(i * 1.3) * 0.25, 0.9 + i * 0.18, z + Math.cos(i * 1.3) * 0.25)); } scene.add(g); return g; });
-  const START = -2.9; let wall = 0, wallTo = 0;
-  function build(end) {
-    const w = end - START, mid = (end + START) / 2, z = (FRONT + REAR) / 2; wall = end;
+  const START = -2.9, there = createServerRoom(scene, slab, { start: START, front: FRONT, rear: REAR, tall: TALL }); let wall = 0, wallTo = 0, end = START, endTo = START;
+  // Each room grows at its own far end, so neither ever moves the other's desks.
+  function buildFar(x) { end = x; there.build(x); left.position.x = x; left.material.color.copy(x < START ? there.wallColor : plain); }
+  function build(x) {
+    const w = x - START, mid = (x + START) / 2, z = (FRONT + REAR) / 2; wall = x;
     for (const m of [floor, aisle, front, rear]) { m.scale.x = w; m.position.x = mid; }
-    floor.position.set(mid, 0, z); aisle.position.set(mid, 0.01, BACK_Z / 2); front.position.set(mid, TALL / 2, FRONT); rear.position.set(mid, TALL / 2, REAR); left.position.set(START, TALL / 2, z); right.position.set(end, TALL / 2, z);
-    plants[0].position.x = START + 0.7; plants[1].position.x = end - 0.7;
+    floor.position.set(mid, 0, z); aisle.position.set(mid, 0.01, BACK_Z / 2); front.position.set(mid, TALL / 2, FRONT); rear.position.set(mid, TALL / 2, REAR); left.position.set(end, TALL / 2, z); right.position.set(x, TALL / 2, z);
+    plants[0].position.x = START + 0.7; plants[1].position.x = x - 0.7;
   }
 
   // ---- desks
   const windowShape = new THREE.PlaneGeometry(2.2, 1.7), windowPaint = new THREE.MeshStandardMaterial({ color: '#bfe2f5', emissive: '#9fd4f0', emissiveIntensity: 0.5 });
-  const desks = [];
+  const near = [], far = [], all = () => [...near, ...far];
   function addDesk(n) {
     const g = new THREE.Group(), p = deskPose(n); g.position.set(p.x, 0, p.z); g.rotation.y = p.turned ? Math.PI : 0;
-    g.add(box(2.5, 0.07, 0.95, '#c79a63', 0, 0.76, -0.55), box(0.08, 0.76, 0.85, '#8d6a40', -1.18, 0.38, -0.55), box(0.08, 0.76, 0.85, '#8d6a40', 1.18, 0.38, -0.55), box(0.1, 0.4, 0.08, '#333333', 0.35, 0.95, -0.82), box(0.55, 0.03, 0.2, '#30333a', SEAT.x, 0.81, -0.25), post(0.05, 0.12, '#d9534f', -1.05, 0.86, -0.5));
-    const pane = new THREE.Mesh(windowShape, windowPaint); pane.position.set(0, 3.3, -2.98); g.add(pane);
+    const [top, leg] = isFar(n) ? ['#7d8a94', '#4d5963'] : ['#c79a63', '#8d6a40'];
+    g.add(box(2.5, 0.07, 0.95, top, 0, 0.76, -0.55), box(0.08, 0.76, 0.85, leg, -1.18, 0.38, -0.55), box(0.08, 0.76, 0.85, leg, 1.18, 0.38, -0.55), box(0.1, 0.4, 0.08, '#333333', 0.35, 0.95, -0.82), box(0.55, 0.03, 0.2, '#30333a', SEAT.x, 0.81, -0.25), post(0.05, 0.12, '#d9534f', -1.05, 0.86, -0.5));
+    if (isFar(n)) g.add(there.racks()); else { const pane = new THREE.Mesh(windowShape, windowPaint); pane.position.set(0, 3.3, -2.98); g.add(pane); }
     g.add(box(SCREEN.w + 0.1, SCREEN.h + 0.1, 0.07, '#17181c', SCREEN.x, SCREEN.y, SCREEN.z - 0.045));
     const screen = canvasTexture(1000, 600), sign = canvasTexture(512, 160);
     const face = new THREE.Mesh(new THREE.PlaneGeometry(SCREEN.w, SCREEN.h), new THREE.MeshBasicMaterial({ map: screen.map, toneMapped: false })); face.position.set(SCREEN.x, SCREEN.y, SCREEN.z);
@@ -47,15 +51,18 @@ export function createRoom(parent, { onPick, onArrive }) {
   let standing = 0, workers = [], fresh = true; const screens = new Map(), shot = new Set();
   function sync(list) {
     workers = list.filter(w => w.desk !== null);
-    const pairs = pairsFor(workers.map(w => w.desk), standing);
-    while (desks.length < pairs * 2) desks.push(addDesk(desks.length));
-    while (desks.length > pairs * 2) removeDesk(desks.pop());
-    wallTo = (pairs - 1) * GAP + 2.9; if (fresh) build(wallTo);
-    for (const d of desks) {
+    const taken = workers.map(w => w.desk), pairs = pairsFor(taken, standing), farPairs = farPairsFor(taken, standing), away = workers.filter(w => isFar(w.desk));
+    while (near.length < pairs * 2) near.push(addDesk(near.length));
+    while (near.length > pairs * 2) removeDesk(near.pop());
+    while (far.length < farPairs * 2) far.push(addDesk(-1 - far.length));
+    while (far.length > farPairs * 2) removeDesk(far.pop());
+    wallTo = (pairs - 1) * GAP + 2.9; endTo = farPairs ? START - farPairs * GAP - 2.9 : START; if (fresh) { build(wallTo); buildFar(endTo); }
+    there.sync({ name: [...new Set(away.map(w => w.host))].join(', '), on: away.some(w => w.status !== 'away') });
+    for (const d of all()) {
       const w = workers.find(x => x.desk === d.n) ?? null;
       if (d.worker?.id !== w?.id) {
         if (d.figure) { if (shot.delete(d.worker.id)) burst(d); d.g.remove(d.figure.g); d.figure = null; }
-        if (w) { d.figure = person(w.name); d.figure.g.position.set(SEAT.x, 0, SEAT.z); d.figure.g.traverse(o => { o.userData.desk = d.n; }); d.g.add(d.figure.g); d.drop = fresh ? 0 : 1; }
+        if (w) { d.figure = person(w.name, { far: isFar(d.n) }); d.figure.g.position.set(SEAT.x, 0, SEAT.z); d.figure.g.traverse(o => { o.userData.desk = d.n; }); d.g.add(d.figure.g); d.drop = fresh ? 0 : 1; }
         d.drawn = '';
       }
       d.worker = w; const s = JSON.stringify([w?.id, w?.status, w?.title, w?.parentName, w?.prs]); if (s !== d.signed) { d.signed = s; d.says = drawSign(d.sign, w); } redraw(d);
@@ -65,11 +72,11 @@ export function createRoom(parent, { onPick, onArrive }) {
   }
   function redraw(d) { const s = d.worker && screens.get(d.worker.id), key = `${d.worker?.id}${s?.stamp ?? ''}`; if (key !== d.drawn) { d.drawn = key; drawScreen(d.screen, d.worker, s); } }
   let stamp = 0;
-  function setScreen(id, screen) { screens.set(id, { ...screen, stamp: ++stamp }); const d = desks.find(x => x.worker?.id === id); if (d) redraw(d); }
+  function setScreen(id, screen) { screens.set(id, { ...screen, stamp: ++stamp }); const d = all().find(x => x.worker?.id === id); if (d) redraw(d); }
 
   // ---- camera
   const pose = {}; let trip = null, overview = true, speed = 'smooth', busy = false;
-  const above = () => overviewOf(desks.length / 2, camera.aspect, camera.fov);
+  const above = () => overviewOf(near.length / 2, camera.aspect, camera.fov, far.length / 2);
   function travel(to, blend) { const p = plan({ ...pose }, to, speed, blend); trip = { p, t: 0 }; if (!p.duration) step(0); }
   function goTo(n) { const blend = overview; overview = false; standing = n; sync(workers); travel(viewOf(n), blend); }
   function look(on) { overview = on; travel(on ? above() : viewOf(standing), true); }
@@ -90,12 +97,12 @@ export function createRoom(parent, { onPick, onArrive }) {
   const mouse = new THREE.Vector2(), drift = new THREE.Vector2(), ray = new THREE.Raycaster();
   const point = e => { const r = gl.domElement.getBoundingClientRect(); return new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, 1 - ((e.clientY - r.top) / r.height) * 2); };
   gl.domElement.addEventListener('pointermove', e => mouse.copy(point(e)));
-  gl.domElement.addEventListener('pointerdown', e => { ray.setFromCamera(point(e), camera); const hit = ray.intersectObjects(desks.map(d => d.g)).find(h => h.object.userData.desk !== undefined); if (hit) onPick(hit.object.userData.desk, overview); });
+  gl.domElement.addEventListener('pointerdown', e => { ray.setFromCamera(point(e), camera); const hit = ray.intersectObjects(all().map(d => d.g)).find(h => h.object.userData.desk !== undefined); if (hit) onPick(hit.object.userData.desk, overview); });
 
   function resize() { const { clientWidth: w, clientHeight: h } = parent; if (!w || !h) return; gl.setPixelRatio(Math.min(devicePixelRatio, 2)); gl.setSize(w, h); camera.aspect = w / h; camera.fov = camera.aspect < 1.3 ? 72 : 60; camera.updateProjectionMatrix(); if (overview && !trip) Object.assign(pose, above()); }
   new ResizeObserver(resize).observe(parent);
   build(wallTo = (pairsFor([]) - 1) * GAP + 2.9);
-  while (desks.length < pairsFor([]) * 2) desks.push(addDesk(desks.length));
+  while (near.length < pairsFor([]) * 2) near.push(addDesk(near.length)); buildFar(START);
   resize(); Object.assign(pose, above());
 
   let last = performance.now(), frames = 0, skipped = 0;
@@ -104,10 +111,11 @@ export function createRoom(parent, { onPick, onArrive }) {
     if (busy && !trip && now - skipped < 100) return; skipped = now;
     const dt = Math.min(0.1, (now - last) / 1000), t = now / 1000; last = now; frames++;
     step(dt); if (Math.abs(wall - wallTo) > 0.01) build(speed === 'instant' ? wallTo : wall + (wallTo - wall) * (1 - Math.exp(-dt * 6)));
+    if (end !== endTo) { const x = end + (endTo - end) * (1 - Math.exp(-dt * 6)); buildFar(speed === 'instant' || Math.abs(endTo - x) < 0.01 ? endTo : x); }
     const still = SPEEDS[speed] === 0 || busy || overview; drift.lerp(still ? new THREE.Vector2() : mouse, 1 - Math.exp(-dt * 6));
     camera.position.set(pose.x, pose.y, pose.z); camera.rotation.set(pose.pitch + drift.y * 0.05, pose.yaw - drift.x * 0.08, 0, 'YXZ');
     sun.target.position.set(pose.x, 0, BACK_Z / 2); sun.position.set(pose.x - 4, 14, BACK_Z / 2 + 2);
-    for (const d of desks) {
+    for (const d of all()) {
       if (d.figure) { animate(d.figure, shot.has(d.worker.id) ? 'shot' : d.worker.status, t + d.n * 7, dt); d.drop = Math.max(0, d.drop - dt * 2.2); d.figure.g.position.y = d.drop * d.drop * 3; }
       // Signs turn to face you from above, where the monitors cannot be read.
       if (overview) { d.plate.quaternion.copy(d.g.quaternion).invert().multiply(camera.quaternion); d.plate.scale.setScalar(Math.min(2.3, Math.max(1.5, pose.y / 6))); } else { d.plate.quaternion.identity(); d.plate.scale.setScalar(1); }
@@ -122,6 +130,6 @@ export function createRoom(parent, { onPick, onArrive }) {
     set speed(v) { speed = v; }, set busy(v) { busy = v; },
     get overview() { return overview; }, get standing() { return standing; }, get moving() { return !!trip; },
     // What the headless tests look at.
-    get debug() { return { pose: { ...pose }, desks: desks.length, seated: desks.filter(d => d.figure).map(d => ({ desk: d.n, name: d.worker.name, sign: d.says })), screens: [...screens.keys()], wall, wallTo, frames, bits: bits.length, calls: gl.info.render.calls }; },
+    get debug() { return { pose: { ...pose }, desks: near.length, far: { desks: far.length, wall: end, wallTo: endTo, ...there.debug }, seated: all().filter(d => d.figure).map(d => ({ desk: d.n, name: d.worker.name, sign: d.says, far: isFar(d.n) })), where: n => { const p = all().find(d => d.n === n).face.getWorldPosition(new THREE.Vector3()).project(camera); return { x: (p.x + 1) / 2, y: (1 - p.y) / 2 }; }, screens: [...screens.keys()], wall, wallTo, frames, bits: bits.length, calls: gl.info.render.calls }; },
   };
 }

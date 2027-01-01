@@ -103,6 +103,10 @@ test('unmerged or newer work is never discarded', async () => {
   const { tree, head } = await finished(); assert.match((await fire('aaaaaaaa', merge('f'.repeat(40)))).kept, /not pushed/); assert.ok(fs.existsSync(tree));
   fs.writeFileSync(path.join(tree, 'new.txt'), 'x'); assert.deepEqual(await trim({ lookup: merge(head) }), []); fs.rmSync(path.join(tree, 'new.txt')); assert.deepEqual(await trim({ lookup: merge(head) }), ['boris']); assert.ok(!fs.existsSync(tree));
 });
+test('workers on a server have desks of their own, below zero', () => {
+  for (const [id, host] of [['a', 'local'], ['b', 'far'], ['c', 'far'], ['d'], ['e', 'far']]) ledger.record('hired', id, { name: id, host }); ledger.record('fired', 'b', { kept: null }); ledger.record('hired', 'f', { name: 'f', host: 'far' });
+  assert.deepEqual([...ledger.read().values()].map(w => w.desk), [0, null, -2, 1, -3, -1]);
+});
 test('desks are kept until fired, then reused lowest first', async () => {
   for (const id of ['a1', 'a2', 'a3']) ledger.record('hired', id, { name: id }); ledger.record('fired', 'a2', { kept: 'dirty' }); ledger.record('hired', 'a4', { name: 'a4' });
   ledger.record('fired', 'a2', { kept: null }); ledger.record('hired', 'a5', { name: 'a5' });
