@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { sweepThere } from '../../src/core/sweep.js';
+import { trim } from '../../src/core/trim.js';
 
 const TARGET = process.env.OFFICE_E2E_SERVER ?? 'home-server:/srv/dev/repos/home-server', [host, repo] = TARGET.split(/:(.*)/), root = path.dirname(repo), trash = path.join(root, `.office-e2e-${Date.now().toString(36)}`);
 export const serverConfig = { host, project: path.dirname(root), projectsDir: root, trash };
@@ -25,7 +26,7 @@ export async function serverReal({ office, browser, core, claude, hired, ok, unt
   const other = await resting, its = `${repo}/.claude/worktrees/${other.name}`, head = ssh(`git -C ${its} rev-parse HEAD`), lookup = async (_, branch) => (branch === `worktree-${other.name}` ? [{ number: 1, state: 'MERGED', headRefOid: head }] : []), one = async id => (await core.list()).find(w => w.id === id);
   ok('a second one there finishes', await until(async () => (await one(other.id)).status === 'done', 40_000)); const dry = await sweepThere(host, { dry: true }); ok('office trim --dry-run looks at every repo there, asking GitHub from here', dry.trees.some(t => t.dir === its && /^no pull request/.test(t.why)) && dry.trees.every(t => t.dir.includes('/.claude/worktrees/')) && ssh(`test -d ${its} && echo yes`) === 'yes', `${dry.trees.length} trees`);
   const swept = (await sweepThere(host, { projects: [repo], lookup })).trees.find(t => t.dir === its), moved = await until(async () => { const w = await one(other.id); return w.cwd === repo && w.running && w; }); ok('once merged, its tree goes there and it stays at its desk', swept.gone && moved?.desk < 0 && !ssh(`git -C ${repo} worktree list`).includes(its), swept.why ?? moved?.status); ok('its conversation is still there', /ready/i.test(await claude.logs(other.id, host))); ok('and it can be fired', !(await core.fire(other.id)).kept);
-  const kept = await core.fire(r.id); ok('unsaved work there keeps its tree', /uncommitted/.test(kept.kept), kept.kept); ssh(`rm ${home}/office-e2e.txt`); const left = await core.release(r.id);
+  const kept = await core.fire(r.id); ok('unsaved work there keeps its tree', /uncommitted/.test(kept.kept), kept.kept); ssh(`rm ${home}/office-e2e.txt`); const left = (await trim({ at: host })).includes(r.name) ? '' : (await one(r.id)).kept;
   ok('without it the tree goes to the trash there, and the repo is as it was', !left && ssh(`git -C ${repo} worktree list`) === before && ssh(`ls ${trash}`).includes(r.name), left ?? ''); ssh(`rm -rf ${trash}`);
   const ids = j => JSON.parse(j).map(s => s.id ?? s.sessionId).sort().join(); ok('the sessions that were there are untouched', ids(ssh(`bash -lc 'claude agents --json --all'`)) === ids(others)); await page.context().close();
 }

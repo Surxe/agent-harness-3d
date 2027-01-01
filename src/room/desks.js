@@ -32,7 +32,7 @@ export function neighbour(taken, from, step) {
 
 // High enough above the middle to fit every pair in both rooms.
 export function overviewOf(pairs, aspect, fov, farPairs = 0) {
-  const from = farPairs ? -(farPairs + 1) * GAP : 0, to = (pairs - 1) * GAP, width = to - from + 5, half = Math.tan((fov * Math.PI) / 360);
+  const from = farPairs ? -(farPairs + 1) * GAP : 0, to = (pairs - 1) * GAP, width = to - from + (farPairs ? 7 : 5), half = Math.tan((fov * Math.PI) / 360);
   const d = Math.max(width / 2 / (half * aspect), 6.2) + 2.5, tilt = 0.95;
   return { x: (from + to) / 2, y: d * Math.sin(tilt), z: BACK_Z / 2 + d * Math.cos(tilt), yaw: 0, pitch: -tilt };
 }
