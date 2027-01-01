@@ -44,6 +44,17 @@ test('every pull request of a worker is noticed, also in two repos, and the rest
   assert.deepEqual(prLines(me), ['one #1: merged; main checkout updated; RESULT: synced', 'one #2: merged; main checkout updated; RESULT: synced', 'two #3: open']);
   const then = advance('two'); view(url(3, 'two'), 'MERGED'); await afterMerges(); await afterMerges(); assert.equal(head(other), then); assert.deepEqual(ran('sync'), [repo, other]); assert.equal(merges((await list())[0]), 'all 3 pull requests merged');
 });
+test('one that Claude did not list is found by the branch of the worker\'s tree, unless it is older than the worker', async () => {
+  const t = path.join(repo, '.claude/worktrees', w.name), job = path.join(dir, 'claude/jobs', w.id, 'state.json'), prs = (...all) => fs.writeFileSync(path.join(dir, 'prs.json'), JSON.stringify({ feature: all })), at = days => new Date(Date.now() + days * 86_400_000).toISOString(), known = () => [...ledger.prs().keys()];
+  git(repo, 'worktree', 'add', '-q', '-b', 'feature', t); fs.writeFileSync(job, JSON.stringify({ ...JSON.parse(fs.readFileSync(job)), worktreePath: t })); prs({ number: 1, url: url(1), state: 'OPEN', createdAt: at(1) }); await afterMerges(); assert.deepEqual(known(), [], 'not pushed, so not asked');
+  git(t, 'push', '-q', 'origin', 'feature'); prs({ number: 1, url: url(1), createdAt: at(-1) }, { number: 2, url: url(2), createdAt: at(1), isCrossRepository: true }); await afterMerges(); assert.deepEqual(known(), []);
+  prs({ number: 3, url: url(3), createdAt: at(1) }); view(url(3), 'OPEN'); await afterMerges(); assert.deepEqual(known(), [url(3)]); await afterMerges(); assert.equal((await list())[0].prs.length, 1);
+  view(url(3), 'MERGED', { body: 'Closes-todo: t-0005' }); await afterMerges(); assert.deepEqual(ran('sync'), [repo]); assert.deepEqual(ran('todo'), ['done t-0005']);
+});
+test('one opened just before a firing is still found', async () => {
+  const t = path.join(repo, '.claude/worktrees', w.name), job = path.join(dir, 'claude/jobs', w.id, 'state.json'); git(repo, 'worktree', 'add', '-q', '-b', 'feature', t); git(t, 'push', '-q', 'origin', 'feature'); fs.writeFileSync(job, JSON.stringify({ ...JSON.parse(fs.readFileSync(job)), worktreePath: t }));
+  fs.writeFileSync(path.join(dir, 'prs.json'), JSON.stringify({ feature: [{ number: 4, state: 'OPEN', url: url(4), createdAt: new Date(Date.now() + 1000).toISOString() }] })); await fire(w.id); assert.deepEqual([...ledger.prs().keys()], [url(4)]);
+});
 test('without the setting a merge is noticed but nothing is run, until office merged asks for it', async () => {
   configure({ syncBox: script('sync', 'echo fine'), todo: script('todo', '') }); made(w.id, url(1)); view(url(1), 'MERGED', { body: 'Closes-todo: t-0001' }); const was = head(repo); advance(); await afterMerges();
   assert.equal(merges((await list())[0]), '#1 merged'); assert.equal(head(repo), was); assert.deepEqual([ran('sync'), ran('todo')], [[], []]);

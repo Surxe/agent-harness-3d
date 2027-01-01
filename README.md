@@ -146,7 +146,8 @@ it every hour and after each firing, add `"sweep": true` to its [settings](#sett
 
 ## After a merge
 
-The office looks once a minute at every pull request its workers opened, in any repo and also after they were fired. A merge
+The office looks once a minute at every pull request its workers opened, in any repo and also after they were fired. It knows those from
+Claude, and on this computer also from the branch of the worker's own tree. A merge
 shows on the worker's sign and in the list. With `"merged": true` in the [settings](#settings) the office then also:
 
 1. Closes the todos named in the pull request, each on a line like `Closes-todo: t-0279`, by running `<todo> done t-0279`.

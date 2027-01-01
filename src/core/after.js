@@ -6,8 +6,11 @@ import * as claude from './claude.js';
 import { defaultBranch, findCheckout, update } from './checkout.js';
 import { config } from './config.js';
 import * as ledger from './ledger.js';
-import { pullRequest } from './merged.js';
+import { openedSince, pullRequest } from './merged.js';
+import { git } from './projects.js';
 import { lock } from './saved.js';
+import { hostOf } from './server.js';
+import { treeAt } from './trees.js';
 
 const RETRY_MS = 60 * 60_000;
 // Off until the config says otherwise, because it can deploy. `office merged` works either way.
@@ -15,6 +18,13 @@ export const settles = () => config().merged === true;
 
 // Claude forgets a session's pull requests when the session is removed, so they go in the ledger as soon as they are seen.
 export function noticePrs(w) { const known = new Set((w.prs ?? []).map(p => p.url)); for (const url of claude.pullRequestsOf(w.id)) if (!known.has(url)) ledger.record('pr', w.id, { url }); }
+// Claude misses one that was opened by a background command, or together with another. So GitHub is also asked about the branch of the
+// worker's own tree, once it is pushed and until one is known for it. Older ones are someone else's that it looked at. This PC only.
+export async function findPrs(w) {
+  const t = hostOf(w) ? null : await treeAt(claude.treeOf(w.id)).catch(() => null); if (!t?.branch || (w.prs ?? []).some(p => p.branch === t.branch && !p.closed)) return;
+  if (!(await git(t.dir, 'rev-parse', '--verify', '--quiet', `refs/remotes/origin/${t.branch}`).catch(() => null))) return;
+  for (const url of await openedSince(t.dir, t.branch, w.hiredAt).catch(() => [])) ledger.record('pr', w.id, { url, branch: t.branch });
+}
 
 // Only a line of its own counts, so a sentence about a todo does not close it.
 export const todosIn = body => [...new Set([...(body ?? '').matchAll(/^[ \t]*Closes-todo:[ \t]*(t-\d+(?:[ \t]*,?[ \t]*t-\d+)*)[ \t]*\r?$/gim)].flatMap(m => m[1].match(/t-\d+/gi)).map(t => t.toLowerCase()))];
@@ -26,7 +36,7 @@ const stops = r => { const said = r.lines.filter(l => /\bSTOP:/.test(l)); return
 // Looks for merges, and with `act` does what comes after them. `repo` tries that repo again now, or `all` of them; otherwise one that is stuck waits an hour.
 // Returns null if another process is at it.
 export async function afterMerges({ act = settles(), repo = null, all = false, lookup = pullRequest } = {}) {
-  const book = [...ledger.read().values()]; for (const w of book) if (!w.firedAt || w.kept) noticePrs(w);
+  const book = [...ledger.read().values()]; for (const w of book) if (!w.firedAt || w.kept) noticePrs(w); await Promise.all(book.filter(w => !w.firedAt).map(w => findPrs(w)));
   if (![...ledger.prs().values()].some(p => !p.mergedAt || (act && !p.settledAt))) return [];
   const unlock = lock('merging'); if (!unlock) return null;
   try {
