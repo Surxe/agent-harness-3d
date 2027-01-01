@@ -28,6 +28,10 @@ beforeEach(() => {
   write(dir, 'state.json', '{"live":true}'); prs({}); repo = makeRepo('one'); process.env.OFFICE_PROJECT = repo;
 });
 
+test('a session that rests while Claude calls it working waits for you, and is not called interrupted', async () => {
+  const w = await hire({ prompt: 'work' }), f = path.join(dir, 'agents', `${w.id}.json`); write(f, JSON.stringify({ ...JSON.parse(fs.readFileSync(f)), status: 'idle' })); job(w.id, { tempo: 'idle', detail: 'rows 5-6 done', needs: 'old question' }); const me = async () => (await list())[0];
+  assert.deepEqual([(await me()).status, (await me()).waitingFor, (await me()).asking], ['needs', 'Waiting for you. Last: rows 5-6 done', null]); job(w.id, { inFlight: { tasks: 1 } }); assert.equal((await me()).status, 'working', 'it left something running');
+});
 test('everything that would be lost is listed, and listing changes nothing', async () => {
   const w = await hire({ prompt: 'work' }), t = treeOf(w); commit(t, 'first step'); commit(t, 'second step'); write(t, 'a.txt', 'two\n'); write(t, 'new é.txt', 'x'); write(t, '.env', 'KEY=1');
   const [l, ...more] = await losses(w.id); assert.equal(more.length, 0); assert.deepEqual([l.dir, l.branch, l.submodule, l.stays], [t, 'worktree-boris', false, null]);
