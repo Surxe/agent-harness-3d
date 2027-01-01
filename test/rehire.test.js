@@ -35,6 +35,7 @@ test('a fired worker comes back with its name, title, conversation and a tree, a
   assert.equal(c.cwd, repo); assert.equal(c.args[c.args.indexOf('--worktree') + 1], 'boris'); assert.equal(c.args[c.args.indexOf('--resume') + 1], talkOf(w.id)); assert.ok(c.path.includes('plugin/bin')); assert.ok(!c.args.includes('--'), 'nothing is said to it'); assert.ok(!c.args.includes('--name')); assert.deepEqual(await former(), []);
   await fire(w.id); await rehire(w.id); assert.equal((await one(w.id)).name, 'boris', 'and a second time');
 });
+test('before Claude has written anything about it, it waits too', async () => { const w = await hire({ prompt: 'finish' }); await fire(w.id); await rehire(w.id); fs.rmSync(path.join(dir, 'claude/jobs', w.id, 'state.json')); const now = await one(w.id); assert.deepEqual([now.status, now.title, now.waitingFor], ['needs', 'About finish', 'Back with its conversation. Tell it what to do next']); });
 test('it takes a free desk, and gets its parent and hires back', async () => {
   const a = await hire({ prompt: 'finish a' }), kid = await hire({ prompt: 'finish kid', parent: talkOf(a.id) }); await fire(a.id); const c = await hire({ prompt: 'work c' }); await rehire(a.id); const all = await list(); assert.deepEqual(new Set(all.map(w => `${w.name}${w.desk}`)), new Set(['otto0', 'mabel1', 'boris2'])); assert.equal(all.find(w => w.id === kid.id).parentName, 'boris'); assert.ok(c);
 });
