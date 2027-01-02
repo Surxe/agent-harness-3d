@@ -28,7 +28,7 @@ const HELP = `office: run Claude Code sessions as workers
   office rehire <id>   bring one back with its conversation. Its short name works too
   office trim          move trees that are merged and unused to the trash, in every repo here and on the server
       --dry-run        only say what would go, and why the rest stays
-  office merged        look for merged pull requests of workers, and do what comes after: close their todos, update the
+  office merged        look for merged pull requests, and do what comes after: close their todos, update the
                        main checkout, and bring other computers up to date
       --repo <owner/name>  only this repo, without waiting to retry
   office serve [--port 4173]

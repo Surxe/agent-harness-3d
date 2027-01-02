@@ -23,6 +23,12 @@ export const pullRequest = url => new Promise((resolve, reject) =>
   execFile(process.env.OFFICE_GH ?? 'gh', ['pr', 'view', url, '--json', 'state,baseRefName,body'], { timeout: 20_000 }, (err, out, stderr) =>
     (err ? reject(new Error(`GitHub could not be asked: ${stderr.trim().split('\n')[0] || err.message}`)) : resolve(JSON.parse(out)))));
 
+// Everything this gh user opened that was merged since then, in any repo. One request, unless there are more than a hundred.
+const MERGED = 'query($q: String!, $endCursor: String) { search(query: $q, type: ISSUE, first: 100, after: $endCursor) { pageInfo { hasNextPage endCursor } nodes { ... on PullRequest { url baseRefName body } } } }';
+export const mergedSince = since => new Promise((resolve, reject) =>
+  execFile(process.env.OFFICE_GH ?? 'gh', ['api', 'graphql', '--paginate', '-f', `q=is:pr is:merged author:@me merged:>=${since.toISOString()}`, '-f', `query=${MERGED}`, '--jq', '.data.search.nodes[]'], { timeout: 20_000, maxBuffer: 16 << 20 }, (err, out, stderr) =>
+    (err ? reject(new Error(`GitHub could not be asked: ${stderr.trim().split('\n')[0] || err.message}`)) : resolve(out.split('\n').filter(Boolean).map(l => JSON.parse(l))))));
+
 // Why this commit does not count as merged, or null if it is exactly what was merged. A squash merge leaves no other trace.
 export async function notMerged({ dir, branch, head }, lookup = pullRequests) {
   if (!branch) return 'not on a branch';
