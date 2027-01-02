@@ -1,13 +1,12 @@
 ---
 name: hire
-description: Start another full Claude Code session as a worker in its own tree.
-disable-model-invocation: true
+description: Hire a worker (a coworker) in the office - a separate, full Claude Code session with its own desk, tree and terminal, which the user talks to directly. Use only when the user says to hire, or asks for a new worker or coworker in the office. Not for subagents - if the user asks for a subagent, or you want to delegate part of your own task, use the Agent tool.
 ---
 
 The user asked for a new worker. It sees nothing from this conversation, so write it a prompt that stands on its
 own. Run this from the project it should work in:
 
-    office spawn --project . - <<'PROMPT'
+    office hire --project . - <<'PROMPT'
     <prompt>
     PROMPT
 

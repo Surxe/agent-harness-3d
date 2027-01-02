@@ -17,18 +17,20 @@ A worker goes by the title Claude gives its session, the same one `/resume` show
 short name belongs to the office: it is also the name of the worker's tree. Until Claude has written a title, it stands alone.
 
 Pick a project and press Hire, then tell the worker what to do in its terminal. To hire one with a task already
-set, or on another model, use a shell: `node bin/office.js spawn "<prompt>"`.
+set, or on another model, use a shell: `node bin/office.js hire "<prompt>"`.
 
 To start from [todos](#todos), press Todos (or T), tick one or more, and press Hire.
 
-Every worker can hire too, in any project: type `/office:hire <task>`. Claude is not told about it until you type it.
+Every worker here can hire too, in any project: tell it to hire a worker (or coworker), or type `/office:hire <task>`. It is told to do so only
+when you ask. Hiring gives you another full session with its own desk; a subagent is only a helper inside the worker's own session.
 Workers also have the `office` command:
 
 | Command | What it does |
 |---|---|
-| `office spawn --base <branch> "<prompt>"` | The new tree starts from that branch, for work that builds on an open pull request |
-| `office spawn - < file` | Takes a long prompt from stdin |
-| `office spawn --todo t-0279` | Starts from an open todo. Repeat it for more, and add a prompt if you like |
+| `office hire "<prompt>"` | Hires a worker. The older `office spawn` still works |
+| `office hire --base <branch> "<prompt>"` | The new tree starts from that branch, for work that builds on an open pull request |
+| `office hire - < file` | Takes a long prompt from stdin |
+| `office hire --todo t-0279` | Starts from an open todo. Repeat it for more, and add a prompt if you like |
 | `office trim --dry-run` | Which trees would go to the trash, here and on the server |
 | `office merged` | Finish up after merged pull requests. See [After a merge](#after-a-merge) |
 | `office rehire` | Who can be [brought back](#bringing-a-worker-back). With an id or a short name, bring that one back |
@@ -167,7 +169,7 @@ Workers can also run on another computer that `ssh` reaches without a password. 
     { "server": { "host": "home-server", "project": "/srv/dev", "projectsDir": "/srv/dev/repos" } }
 
 `host` is a name from your ssh config. `project` is where workers start there by default, and repos in `projectsDir` are listed after
-it, under the server's name. In a shell: `office spawn --project home-server:/srv/dev/repos/game "<prompt>"`.
+it, under the server's name. In a shell: `office hire --project home-server:/srv/dev/repos/game "<prompt>"`.
 
 - The server needs Claude Code, Node 20 and git. The office is not installed there: to hire or fire, it sends its own code along, runs
   it once and removes it. GitHub is only asked from here.

@@ -40,14 +40,14 @@ test('without a prompt the todo is the task, and a title is not said twice', () 
   assert.match(withTodos('', [{ id: 't-1', title: 'Fix it', text: 'Fix it', repo: null }]), /^Work on this todo\.\n\n<todos>\nt-1: Fix it\n<\/todos>/); assert.match(withTodos('', [{ id: 't-1', title: 'a', text: 'a' }, { id: 't-2', title: 'b', text: 'b' }]), /^Work on these todos\./);
 });
 test('a worker hired without todos gets its prompt untouched', async () => { await hire({ project: dir, prompt: 'just this' }); assert.equal(hires()[0].at(-1), 'just this'); assert.ok(!('todos' in ledger.read().get('aaaaaaaa'))); });
-test('office spawn takes one or more, once each', () => {
-  const r = office('spawn', '--project', dir, '--todo', 't-0001', '--todo', 'T-0002,t-0001', 'be quick'); assert.match(r.stdout, /boris hired/, r.stderr); assert.match(hires()[0].at(-1), /^be quick\n/); assert.deepEqual(ledger.read().get('aaaaaaaa').todos, ['t-0001', 't-0002']);
+test('office hire takes one or more, once each, and still answers to spawn', () => {
+  const r = office('hire', '--project', dir, '--todo', 't-0001', '--todo', 'T-0002,t-0001', 'be quick'); assert.match(r.stdout, /boris hired/, r.stderr); assert.match(hires()[0].at(-1), /^be quick\n/); assert.deepEqual(ledger.read().get('aaaaaaaa').todos, ['t-0001', 't-0002']);
   assert.match(office('spawn', '--project', dir, '--todo', 't-0002').stdout, /hired/); assert.match(hires()[1].at(-1), /^Work on this todo/);
 });
 test('a todo that is done, unknown or not an id hires nobody', async () => {
   for (const [id, why] of [['t-0003', /t-0003 is not open: it is done/], ['t-0099', /no such todo: t-0099/], ['latest', /latest is not a todo id/], ['--all', /not a todo id/]]) await assert.rejects(hire({ project: dir, todos: ['t-0001', id] }), why);
   assert.deepEqual(hires(), []); assert.equal(ledger.read().size, 0); assert.ok(!ran().some(c => /latest|--all/.test(c)));
-  const r = office('spawn', '--project', dir, '--todo', 't-0003'); assert.equal(r.status, 1); assert.match(r.stderr, /not open/); assert.equal((await hire({ project: dir })).name, 'boris', 'no name was used up');
+  const r = office('hire', '--project', dir, '--todo', 't-0003'); assert.equal(r.status, 1); assert.match(r.stderr, /not open/); assert.equal((await hire({ project: dir })).name, 'boris', 'no name was used up');
 });
 test('without the setting it says what to add, and hiring without todos still works', async () => {
   configure({}); await assert.rejects(openTodos(), /add "todo": .*config\.json/); await assert.rejects(hire({ project: dir, todos: ['t-0001'] }), /add "todo"/); await hire({ project: dir, prompt: 'x' });

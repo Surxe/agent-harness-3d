@@ -160,11 +160,12 @@ test('a hire from a branch that fails leaves nothing behind', async () => {
 const office = (args, { input, env } = {}) => execFileSync(process.execPath, [path.join(HERE, '../bin/office.js'), ...args], { encoding: 'utf8', input, env: { ...process.env, ...env } });
 test('every worker can hire another one, whatever project it is in', async () => {
   await hire({ project: dir }); const [c] = calls(), plugin = c.args[c.args.indexOf('--plugin-dir') + 1], bin = path.join(plugin, 'bin');
-  assert.equal(c.path.split(':')[0], bin); assert.ok(fs.existsSync(path.join(plugin, 'skills/hire/SKILL.md'))); assert.match(fs.readFileSync(path.join(plugin, 'skills/hire/SKILL.md'), 'utf8'), /^disable-model-invocation: true$/m);
+  assert.equal(c.path.split(':')[0], bin); const skill = fs.readFileSync(path.join(plugin, 'skills/hire/SKILL.md'), 'utf8');
+  assert.doesNotMatch(skill, /^disable-model-invocation:/m, 'Claude has to know of it'); assert.match(skill, /^description: Hire a worker .*only when the user.*Not for subagents/m);
   assert.equal(JSON.parse(c.args[c.args.indexOf('--settings') + 1]).env.OFFICE_STATE_DIR, process.env.OFFICE_STATE_DIR, 'it must hire into the same office');
   // The command as a worker would run it, hiring with a long prompt from stdin.
   set({ nextId: 'bbbbbbbb' }); const prompt = 'First line\n\n"Quoted" $HOME `tick`';
-  execFileSync(path.join(bin, 'office'), ['spawn', '--project', repo, '--permission-mode', 'auto', '-'], { input: `${prompt}\n`, env: { ...process.env, CLAUDE_CODE_SESSION_ID: 'aaaaaaaa-1111' } });
+  execFileSync(path.join(bin, 'office'), ['hire', '--project', repo, '--permission-mode', 'auto', '-'], { input: `${prompt}\n`, env: { ...process.env, CLAUDE_CODE_SESSION_ID: 'aaaaaaaa-1111' } });
   const { args } = calls().filter(x => x.args[0] === '--bg').at(-1); assert.equal(args.at(-1), prompt); assert.equal(args[args.indexOf('--permission-mode') + 1], 'auto'); assert.equal((await list()).at(-1).parentName, 'boris');
 });
 test('a session can see how full its context is', () => {
