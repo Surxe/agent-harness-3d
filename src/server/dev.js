@@ -20,7 +20,7 @@ export function scan(root = ROOT) {
 export const changed = (a, b) => [...new Set([...a.keys(), ...b.keys()])].filter(f => a.get(f) !== b.get(f));
 
 export async function dev({ port, log = console.log }) {
-  let live = null, openedAt = 0, stopping = false; const problems = { page: null, server: null };
+  let live = null, coming = null, openedAt = 0, stopping = false; const problems = { page: null, server: null };
   const tell = () => { if (live?.connected) live.send({ problem: problems.page ?? problems.server }); };
   const gone = child => (child.exitCode !== null || child.signalCode !== null ? Promise.resolve() : new Promise(ok => child.once('exit', ok)));
   // Settles on the message, or fails with whatever the process said before it ended.
@@ -34,12 +34,12 @@ export async function dev({ port, log = console.log }) {
   async function swap() {
     const next = spawn(process.execPath, [path.join(ROOT, 'bin/office.js'), 'serve', '--standby', '--port', String(port)], { stdio: ['ignore', 'inherit', 'pipe', 'ipc'] });
     next.said = ''; next.stderr.on('data', d => { process.stderr.write(d); next.said = (next.said + d).slice(-4000); });
-    next.on('error', () => {});
+    next.on('error', () => {}); coming = next; next.once('exit', () => { if (coming === next) coming = null; });
     await expect(next, 'ready');
     const old = live; live = null; if (old) { old.kill('SIGTERM'); await gone(old); }
     if (stopping) return next.kill('SIGTERM');
     const open = expect(next, 'open'); next.send({ go: true }); await open;
-    live = next; openedAt = Date.now(); next.once('exit', () => { if (live === next && !stopping) fell(); });
+    live = next; coming = null; openedAt = Date.now(); next.once('exit', () => { if (live === next && !stopping) fell(); });
   }
   // A crash while running. Start it again, unless it only just started: then wait for a change to the code.
   function fell() { live = null; const again = Date.now() - openedAt > 5000; log(`The office stopped by itself.${again ? ' Starting it again.' : ' Waiting for a change to the code.'}`); if (again) wanted.server = true; }
@@ -50,7 +50,8 @@ export async function dev({ port, log = console.log }) {
     if (wanted.server) { wanted.server = false; try { await swap(); problems.server = null; } catch (e) { problems.server = e.message; log(live ? 'The new code did not start, so the old office is still running.' : 'The office did not start. Waiting for a change to the code.'); } }
     tell();
   }
-  const stop = async () => { if (stopping) return; stopping = true; if (live) { live.kill('SIGTERM'); await gone(live); } process.exit(0); };
+  // One that is still opening is not `live` yet, and would go on alone.
+  const stop = async () => { if (stopping) return; stopping = true; await Promise.all([live, coming].filter(Boolean).map(c => { c.kill('SIGTERM'); return gone(c); })); process.exit(0); };
   for (const sign of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sign, stop);
 
   signIn(port); await apply();

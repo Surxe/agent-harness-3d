@@ -1,0 +1,17 @@
+# The e2e check itself runs on a developer's own computer, see test/e2e/report.js.
+name: e2e
+on: pull_request
+permissions:
+  contents: read
+  pull-requests: read
+  statuses: write
+jobs:
+  ask:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: node test/e2e/report.js --ci
+        env: { GH_TOKEN: "${{ github.token }}" }

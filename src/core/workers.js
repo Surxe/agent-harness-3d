@@ -14,10 +14,11 @@ import { addTree, dropTree, homeTree, lossesIn, removeTree, treeAt } from './tre
 const NAMES = ['boris', 'mabel', 'otto', 'pixel', 'gus', 'wanda', 'clyde', 'nori', 'fitz', 'juno', 'brick', 'tofu', 'marge', 'zed', 'pip', 'olga'];
 
 // Short names are the office's own. Claude titles the session itself. They become branch and folder names, so one is never used twice, even when several workers are hired at once.
+// Without a `project` the trees are on a server, which looks for itself.
 export function claimName(project) {
   for (let round = 1; ; round++) for (const n of NAMES) {
     const name = round === 1 ? n : `${n}-${round}`;
-    if (!fs.existsSync(path.join(project, '.claude/worktrees', name)) && ledger.claim(name)) return name;
+    if (!(project && fs.existsSync(path.join(project, '.claude/worktrees', name))) && ledger.claim(name)) return name;
   }
 }
 
@@ -37,7 +38,7 @@ export async function place({ dir, name, base, model, permissionMode, prompt }) 
 export async function hire({ project, prompt = '', model, permissionMode, base, todos: asked = [], parent = null }) {
   const { host, dir } = locate(project ?? (await defaultProject())), todos = await readTodos(asked), task = todos.length ? withTodos(prompt, todos) : prompt, local = host ? null : (await resolveProject(dir)).path;
   for (;;) {
-    const name = claimName(local ?? ''), order = { dir: local ?? dir, name, base, model, permissionMode, prompt: task }; let at;
+    const name = claimName(local), order = { dir: local ?? dir, name, base, model, permissionMode, prompt: task }; let at;
     try { at = await (host ? visit(host, { act: 'hire', ...order }) : place(order)); } catch (e) {
       if (e.taken) continue; // The name stays claimed, so the next round takes another.
       if (e.unused || e.unreachable) ledger.release(name);
@@ -61,10 +62,10 @@ export async function list({ fresh = true } = {}) {
     const host = hostOf(w), at = host && looks.get(host), s = host ? at?.sessions?.find(x => x.id === w.id) : live.get(w.id), { title, doing, asking, fresh: started, resting } = claude.activity(w.id);
     // For a moment after the start Claude has not written down anything.
     const fresh = started || !(title || doing || asking);
-    // Claude counts a new worker in its own tree as working, even while it sits there without a task.
-    const quiet = s?.state === 'working' && s.status === 'idle', over = quiet && resting && !fresh && claude.turnEnded(w.id), state = over ? 'done' : quiet && (fresh || resting) ? 'blocked' : s?.state, paused = quiet && resting && !over && (!fresh || !!w.prompt);
-    // Brought back, it waits to be told what to do. Its old task is not what it is doing.
+    // Brought back, it waits to be told what to do. Its old task is not what it is doing. At first Claude does not say that it is idle.
     const back = fresh && !!w.rehiredAt;
+    // Claude counts a new worker in its own tree as working, even while it sits there without a task.
+    const quiet = s?.state === 'working' && (s.status === 'idle' || (back && !s.status)), over = quiet && resting && !fresh && claude.turnEnded(w.id), state = over ? 'done' : quiet && (fresh || resting) ? 'blocked' : s?.state, paused = quiet && resting && !over && (!fresh || !!w.prompt);
     return {
       // Workers hired by an older office have their short name as their title.
       ...w, title: (title === w.name ? null : title) ?? w.title ?? null, doing, asking: paused ? null : asking, parentName: nameOf(w.parent), cwd: s?.cwd ?? null, startedAt: s?.startedAt ?? null, waitingFor: back ? 'Back with its conversation. Tell it what to do next' : paused ? `Waiting for you${doing ? `. Last: ${doing}` : ''}` : (s?.waitingFor ?? null),
