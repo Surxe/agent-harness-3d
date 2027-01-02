@@ -30,7 +30,8 @@ const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '
 const POLL_MS = 1500, LIST_MS = 5000, ALONE_MS = 15_000, TRIM_MS = 5 * 60_000, SWEEP_MS = 60 * 60_000, MERGE_MS = 60_000, DRAIN_MS = 30_000, FAR_TICK_MS = 500, FAR_MS = 3000, FAR_AWAY_MS = 8000, FAR_IDLE_MS = 60_000, MONTH = 30 * 86_400;
 
 // `standby` is awaited once everything is loaded and before the port is taken, so a new version can wait for the old.
-export async function serve({ port = 4173, log = console.log, standby } = {}) {
+// `quit` ends the whole office when the page asks for it, and not just this server.
+export async function serve({ port = 4173, log = console.log, standby, quit } = {}) {
   const token = linkToken(), cookie = () => `office_${server.address().port}`;
   const same = v => { const a = Buffer.from(v ?? ''), b = Buffer.from(token); return a.length === b.length && crypto.timingSafeEqual(a, b); };
   const hosts = () => { const p = server.address().port; return [`127.0.0.1:${p}`, `localhost:${p}`]; };
@@ -71,6 +72,7 @@ export async function serve({ port = 4173, log = console.log, standby } = {}) {
       if (url.pathname === '/api/fire') { const w = read().get(body.id), r = await fire(body.id, undefined, Array.isArray(body.discard) ? body.discard : []); await refresh(); if (hostOf(w)) cleanThere(hostOf(w), [w.project]); else clean([w.project]); return send(200, JSON.stringify(r)); }
       if (url.pathname === '/api/interrupt') { await interrupt(body.id, screens); await refresh(); return send(200, '{}'); }
       if (url.pathname === '/api/merged') { if (body.action === 'dismiss') dismiss(body.repo); else afterMerges('--repo', String(body.repo)); await refresh(); return send(200, '{}'); }
+      if (url.pathname === '/api/close') { for (const ws of watchers) ws.send('{"closed":true}'); send(200, '{}'); log('Closed from the page.'); return void (quit ?? close)(); }
       send(404, '{}');
     } catch (e) { send(e.untrusted ? 409 : 500, JSON.stringify({ error: e.message, untrusted: !!e.untrusted })); }
   });

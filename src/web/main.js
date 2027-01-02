@@ -140,8 +140,8 @@ function leave(w) {
   const next = neighbour(seated().filter(x => x.id !== w.id).map(x => x.desk), w.desk, 1); if (next !== null) select(at(next).id);
 }
 // Answers come from the click or Escape itself. The dialog's own close event arrives late, and could answer the next question.
-function ask(question) {
-  const d = $('#ask'); d.querySelector('p').textContent = question; d.showModal();
+function ask(question, act = 'Fire') {
+  const d = $('#ask'); d.querySelector('p').textContent = question; d.querySelector('.danger').textContent = act; d.showModal();
   return new Promise(done => { d.oncancel = () => done(false); d.querySelector('form').onsubmit = e => done(e.submitter?.value === 'yes'); });
 }
 const firing = new Set(), stopping = new Set(), refocus = () => { if (typing) (panes.get(cur) ?? trust?.pane)?.term.focus(); };
@@ -168,6 +168,10 @@ async function fire(all) {
   firing.delete(w.id); draw();
 }
 $('#fire').addEventListener('click', e => { e.target.blur(); shoot(); });
+$('#close-office').addEventListener('click', async e => {
+  e.currentTarget.blur(); if (!(await ask('Close the office? Your workers keep going, and are here when you open it again.', 'Close office'))) return refocus();
+  say(''); try { await post('/api/close', {}); } catch (err) { say(`The office was not closed: ${err.message}`); }
+});
 // Give the keys back at once: to the terminal if one is open, else to the room.
 help.querySelector('summary').addEventListener('click', e => { e.currentTarget.blur(); refocus(); });
 $('#toggle').addEventListener('click', e => { e.target.blur(); typing ? closeTerminal() : select(cur, { open: true }); });
@@ -179,6 +183,7 @@ function listen() {
   events = new WebSocket(`ws://${location.host}/events`); events.onopen = () => { visibility(); online(); rejoin(); };
   events.onmessage = e => {
     const m = JSON.parse(e.data); if (m.screen) return panes.get(m.screen.id)?.ws ? undefined : room?.setScreen(m.screen.id, m.screen);
+    if (m.closed) { closedHere(true); return notice(); }
     if (m.build !== window.build) reload();
     problem = m.problem; gone = m.server; notice(); drawUnfinished(m.unfinished ?? [], m.settling); if (!m.workers) return;
     const before = new Map(workers.map(w => [w.id, w])); workers = m.workers;
@@ -211,13 +216,14 @@ function drawUnfinished(all, settling) {
 }
 
 // ---- restarts. The office can be restarted, or its code changed, while you work in it.
-let offline = null, expired = false, problem = null, gone = null;
-function online() { offline = null; expired = false; notice(); }
+let offline = null, shut = false, expired = false, problem = null, gone = null;
+function closedHere(on) { shut = on; $('#close-office').disabled = on; }
+function online() { closedHere(false); offline = null; expired = false; notice(); }
 function rejoin() { if (events?.readyState !== 1) return; for (const p of [panes.get(cur), trust?.pane]) if (p && !p.ws && !p.el.hidden) p.connect({ keep: true }); }
 async function notice() {
   if (offline && !expired) expired = await fetch('build').then(r => r.status === 403, () => false);
   const n = $('#notice'), away = offline && Date.now() - offline > 700;
-  n.textContent = expired ? 'This page is no longer signed in. Open the link the office printed.' : away ? 'The office is restarting. Your workers keep going.' : problem ? `New code has an error, so the last version that worked is still running. ${problem.split('\n').find(l => /error/i.test(l)) ?? problem.split('\n')[0]}` : gone && seated().some(w => hostOf(w) === gone.name) ? `${gone.name} is out of reach. Its workers keep going, and come back here by themselves.` : '';
+  n.textContent = expired ? 'This page is no longer signed in. Open the link the office printed.' : shut ? 'The office is closed. Your workers keep going. This page comes back by itself when you open the office again.' : away ? 'The office is restarting. Your workers keep going.' : problem ? `New code has an error, so the last version that worked is still running. ${problem.split('\n').find(l => /error/i.test(l)) ?? problem.split('\n')[0]}` : gone && seated().some(w => hostOf(w) === gone.name) ? `${gone.name} is out of reach. Its workers keep going, and come back here by themselves.` : '';
   n.title = problem ?? gone?.why ?? ''; n.hidden = !n.textContent;
 }
 
