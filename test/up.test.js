@@ -22,6 +22,12 @@ test('two clicks start one office, and both get a link that works', async () => 
 });
 test('a later click finds the running office', async () => { const r = await office('up'); assert.equal(r.code, 0); assert.doesNotMatch(r.err, /Starting/); assert.equal(runners(), 1); });
 test('down stops it, and says so when there is nothing to stop', async () => { assert.match((await office('down')).out, /stopped/); assert.equal(runners(), 0); assert.match((await office('down')).out, /not running/); });
+test('the page can close it, and a click right after opens it again', async () => {
+  const link = (await office('up')).out, { origin } = new URL(link), cookie = (await fetch(link, { redirect: 'manual' })).headers.get('set-cookie').split(';')[0], close = headers => fetch(`${origin}/api/close`, { method: 'POST', body: '{}', headers });
+  assert.equal((await close({ origin })).status, 403); assert.equal((await close({ origin: 'http://evil.test', cookie })).status, 403); assert.equal(runners(), 1);
+  assert.equal((await close({ origin, cookie })).status, 200); for (let i = 0; i < 100 && runners(); i++) await new Promise(r => setTimeout(r, 100)); assert.equal(runners(), 0);
+  await office('up'); await close({ origin, cookie }); await new Promise(r => setTimeout(r, 50)); const r = await office('up'); assert.equal(r.code, 0, r.err); assert.equal(runners(), 1); await office('down');
+});
 test('a port used by something else is reported', async () => {
   const other = (await import('node:http')).createServer((_, res) => res.writeHead(404).end()).listen(PORT, '127.0.0.1'); await new Promise(r => other.once('listening', r));
   const r = await office('up'); other.close(); assert.equal(r.code, 1); assert.match(r.err, /used by something else/); assert.equal(runners(), 0);

@@ -11,7 +11,7 @@ It runs on Linux and needs Node 22, git and Claude Code, signed in. [Cleaning up
     npm start          # prints a link to open
 
 Or `node bin/office.js up` starts it in the background, unless it is already running, and prints the link. That is
-what a desktop icon should run. `node bin/office.js down` stops it, and `--help` lists every command. Its log is in `~/.local/state/agent-office/`.
+what a desktop icon should run. To stop it, press Close office at the bottom left of the page, or run `node bin/office.js down`. `--help` lists every command. Its log is in `~/.local/state/agent-office/`.
 
 A worker goes by the title Claude gives its session, the same one `/resume` shows, with a short name like boris beside it. The
 short name belongs to the office: it is also the name of the worker's tree. Until Claude has written a title, it stands alone.
@@ -52,7 +52,7 @@ Workers also have the `office` command:
 With a terminal open every key goes to Claude, except Ctrl+Shift+Left/Right (swap worker), Down (next one waiting)
 and Up (close the terminal).
 
-Closing the page or stopping the office does not end any worker. See [Restarts](#restarts). Without 3D graphics, or with `?flat` in the
+Closing the page or the office does not end any worker. See [Restarts](#restarts). Without 3D graphics, or with `?flat` in the
 address, the page shows the terminal alone.
 
 ## The three guns

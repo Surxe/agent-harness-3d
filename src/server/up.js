@@ -39,12 +39,14 @@ export async function up({ port, say = console.error }) {
   try { fs.mkdirSync(lock); mine = true; } catch (e) { if (e.code !== 'EEXIST') throw e; }
   try {
     let child = null;
-    if (mine && !runnerPid(port)) {
+    const begin = () => {
       dependencies(say); say('Starting the office...');
       const log = fs.openSync(logFile(port), 'w', 0o600);
       child = spawn(process.execPath, [path.join(ROOT, 'bin/office.js'), 'dev', '--port', String(port)], { cwd: ROOT, env: cleanEnv(), detached: true, stdio: ['ignore', log, log] }); child.unref(); fs.closeSync(log);
-    }
-    for (const end = Date.now() + START_MS; Date.now() < end; await sleep(100)) {
+    };
+    for (let end = Date.now() + START_MS; Date.now() < end; await sleep(100)) {
+      // One that was just closed can still be finishing something. Start the new one when it is gone.
+      if (mine && !child && !runnerPid(port)) { begin(); end = Date.now() + START_MS; }
       if ((await answers(port)) === 200) return link;
       if (child && child.exitCode !== null) break;
     }
