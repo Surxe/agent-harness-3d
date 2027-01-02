@@ -55,6 +55,27 @@ test('one opened just before a firing is still found', async () => {
   const t = path.join(repo, '.claude/worktrees', w.name), job = path.join(dir, 'claude/jobs', w.id, 'state.json'); git(repo, 'worktree', 'add', '-q', '-b', 'feature', t); git(t, 'push', '-q', 'origin', 'feature'); fs.writeFileSync(job, JSON.stringify({ ...JSON.parse(fs.readFileSync(job)), worktreePath: t }));
   fs.writeFileSync(path.join(dir, 'prs.json'), JSON.stringify({ feature: [{ number: 4, state: 'OPEN', url: url(4), createdAt: new Date(Date.now() + 1000).toISOString() }] })); await fire(w.id); assert.deepEqual([...ledger.prs().keys()], [url(4)]);
 });
+// What GitHub's search finds, `ago` days back, and when the office last looked.
+const found = (...all) => fs.writeFileSync(path.join(dir, 'merges.json'), JSON.stringify(all.map(([u, ago = -1, more]) => ({ url: u, mergedAt: new Date(Date.now() - ago * 86_400_000).toISOString(), baseRefName: 'main', body: '', ...more }))));
+const searches = () => { try { return fs.readFileSync(path.join(dir, 'searches'), 'utf8').trim().split('\n').map(t => Date.parse(t)); } catch { return []; } }, mark = (from, asked) => fs.writeFileSync(path.join(dir, 'state/merges.json'), JSON.stringify({ from: new Date(Date.now() - from * 86_400_000), asked: new Date(Date.now() - asked * 86_400_000) }));
+test('a merge nobody here is known for is finished once, and given to a worker only when it turns out to be theirs', async () => {
+  await afterMerges(); found([url(1), -1, { body: 'Closes-todo: t-0006' }], [url(2, 'two'), -1]); const now = advance(); await afterMerges(); await afterMerges();
+  assert.equal(head(repo), now); assert.deepEqual(ran('todo'), ['done t-0006']); assert.deepEqual(ran('sync'), [repo, other]); assert.deepEqual(settledOf(url(1)).by, []); assert.deepEqual((await list())[0].prs, []);
+  made(w.id, url(1)); await afterMerges(); assert.equal(merges((await list())[0]), '#1 merged'); assert.equal(ran('sync').length, 2);
+});
+test('a known one found by the search needs no question of its own', async () => {
+  await afterMerges(); made(w.id, url(1)); found([url(1)]); await afterMerges({ lookup: () => assert.fail('asked') }); assert.ok(settledOf(url(1)).settledAt); assert.equal(merges((await list())[0]), '#1 merged');
+});
+test('merges from before it was switched on are left alone, also when it was off for a while', async () => {
+  found([url(1), 1]); await afterMerges(); await afterMerges(); assert.deepEqual([...ledger.prs().keys()], []);
+  const c = { syncBox: path.join(dir, 'sync') }; configure(c); await afterMerges(); const asked = searches().length; found([url(1), 0]); await afterMerges({ act: true, all: true }); assert.equal(searches().length, asked, 'not asked while it is off');
+  await new Promise(ok => setTimeout(ok, 5)); configure({ ...c, merged: true }); await afterMerges(); await afterMerges(); assert.deepEqual([...ledger.prs().keys()], []); assert.deepEqual(ran('sync'), []);
+});
+test('merges while the office was closed are found, and a failed look is made up for', async () => {
+  mark(20, 10); found([url(1), 30], [url(2), 9]); const good = fs.readFileSync(path.join(dir, 'merges.json')); fs.writeFileSync(path.join(dir, 'merges.json'), '{'); assert.match((await afterMerges()).join(), /GitHub could not be asked/);
+  fs.writeFileSync(path.join(dir, 'merges.json'), good); await afterMerges(); assert.deepEqual([...ledger.prs().keys()], [url(2)]); await afterMerges();
+  const days = searches().map(t => Math.round((Date.now() - t) / 86_400_000)); assert.deepEqual(days, [11, 11, 1]);
+});
 test('without the setting a merge is noticed but nothing is run, until office merged asks for it', async () => {
   configure({ syncBox: script('sync', 'echo fine'), todo: script('todo', '') }); made(w.id, url(1)); view(url(1), 'MERGED', { body: 'Closes-todo: t-0001' }); const was = head(repo); advance(); await afterMerges();
   assert.equal(merges((await list())[0]), '#1 merged'); assert.equal(head(repo), was); assert.deepEqual([ran('sync'), ran('todo')], [[], []]);

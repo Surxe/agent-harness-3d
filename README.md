@@ -150,7 +150,10 @@ it every hour and after each firing, add `"sweep": true` to its [settings](#sett
 
 The office looks once a minute at every pull request its workers opened, in any repo and also after they were fired. It knows those from
 Claude, and on this computer also from the branch of the worker's own tree. A merge
-shows on the worker's sign and in the list. With `"merged": true` in the [settings](#settings) the office then also:
+shows on the worker's sign and in the list.
+
+With `"merged": true` in the [settings](#settings) it also asks GitHub for every merged pull request that the account of `gh` opened, in
+any repo, also when no worker is known for it. Merges from before you switched this on are left alone. For every merge the office then:
 
 1. Closes the todos named in the pull request, each on a line like `Closes-todo: t-0279`, by running `<todo> done t-0279`.
 2. Updates the main checkout, if it is on its default branch, has no uncommitted changes and no commits of its own.
@@ -160,7 +163,8 @@ shows on the worker's sign and in the list. With `"merged": true` in the [settin
 
 Without a `todo` or `syncBox` command that step is skipped. Steps 2 and 3 are only for work merged into the default branch. What goes wrong,
 including every `STOP:` line of the sync, stays at the top of the page until it works or you dismiss it. It is tried again
-every hour, or when you press Try again. `office merged` does all this now, with or without `"merged": true`.
+every hour, or when you press Try again. `office merged` does all this now, with or without `"merged": true`. Without it, only for
+pull requests of workers.
 
 ## Workers on a server
 

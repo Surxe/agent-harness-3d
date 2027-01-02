@@ -6,13 +6,13 @@ import * as claude from './claude.js';
 import { defaultBranch, findCheckout, update } from './checkout.js';
 import { config } from './config.js';
 import * as ledger from './ledger.js';
-import { openedSince, pullRequest } from './merged.js';
+import { mergedSince, openedSince, pullRequest } from './merged.js';
 import { git } from './projects.js';
-import { lock } from './saved.js';
+import { load, lock, save } from './saved.js';
 import { hostOf } from './server.js';
 import { treeAt } from './trees.js';
 
-const RETRY_MS = 60 * 60_000;
+const RETRY_MS = 60 * 60_000, OVERLAP_MS = 24 * 60 * 60_000, SEEN = 'merges.json';
 // Off until the config says otherwise, because it can deploy. `office merged` works either way.
 export const settles = () => config().merged === true;
 
@@ -26,6 +26,18 @@ export async function findPrs(w) {
   for (const url of await openedSince(t.dir, t.branch, w.hiredAt).catch(() => [])) ledger.record('pr', w.id, { url, branch: t.branch });
 }
 
+// Both can miss one, so GitHub is also asked for everything its user had merged, whoever here opened it. Only while the config has this on, and only
+// for merges since it was switched on: older ones were finished by hand. Each look goes back a day further than it has to, as a search can lag behind.
+async function findMerged(recent) {
+  const now = new Date(), seen = load(SEEN); if (!seen) return save(SEEN, { from: now, asked: now });
+  const from = Date.parse(seen.from), since = new Date(Math.max(from, Date.parse(seen.asked) - OVERLAP_MS)), known = new Map([...ledger.prs().values()].map(p => [p.url.toLowerCase(), p]));
+  for (const { url, baseRefName, body } of await recent(since)) {
+    const p = known.get(url.toLowerCase()); if (p?.mergedAt) continue;
+    if (!p) ledger.record('pr', null, { url }); ledger.record('merged', null, { url: p?.url ?? url, base: baseRefName, todos: todosIn(body) });
+  }
+  save(SEEN, { from: seen.from, asked: now });
+}
+
 // Only a line of its own counts, so a sentence about a todo does not close it.
 export const todosIn = body => [...new Set([...(body ?? '').matchAll(/^[ \t]*Closes-todo:[ \t]*(t-\d+(?:[ \t]*,?[ \t]*t-\d+)*)[ \t]*\r?$/gim)].flatMap(m => m[1].match(/t-\d+/gi)).map(t => t.toLowerCase()))];
 
@@ -35,13 +47,15 @@ const stops = r => { const said = r.lines.filter(l => /\bSTOP:/.test(l)); return
 
 // Looks for merges, and with `act` does what comes after them. `repo` tries that repo again now, or `all` of them; otherwise one that is stuck waits an hour.
 // Returns null if another process is at it.
-export async function afterMerges({ act = settles(), repo = null, all = false, lookup = pullRequest } = {}) {
+export async function afterMerges({ act = settles(), repo = null, all = false, lookup = pullRequest, recent = mergedSince } = {}) {
   const book = [...ledger.read().values()]; for (const w of book) if (!w.firedAt || w.kept) noticePrs(w); await Promise.all(book.filter(w => !w.firedAt).map(w => findPrs(w)));
-  if (![...ledger.prs().values()].some(p => !p.mergedAt || (act && !p.settledAt))) return [];
+  const wide = settles(); if (!wide && load(SEEN)) save(SEEN, null); // Switched off, so the next time counts from then.
+  if (!wide && ![...ledger.prs().values()].some(p => !p.mergedAt || (act && !p.settledAt))) return [];
   const unlock = lock('merging'); if (!unlock) return null;
   try {
+    const notes = []; if (wide) await findMerged(recent).catch(e => notes.push(e.message));
     // One that was closed can be opened again, but after its worker is gone nobody will.
-    const employed = new Set(book.filter(w => !w.firedAt).map(w => w.id)), asked = [...ledger.prs().values()].filter(p => !p.mergedAt && (!p.closed || p.by.some(id => employed.has(id)))), notes = [];
+    const employed = new Set(book.filter(w => !w.firedAt).map(w => w.id)), asked = [...ledger.prs().values()].filter(p => !p.mergedAt && (!p.closed || p.by.some(id => employed.has(id))));
     await Promise.all(Array.from({ length: 4 }, async () => { for (let p; (p = asked.shift());) try {
       const now = await lookup(p.url);
       if (now.state === 'MERGED') ledger.record('merged', null, { url: p.url, base: now.baseRefName, todos: todosIn(now.body) });
