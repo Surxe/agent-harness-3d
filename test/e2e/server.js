@@ -10,9 +10,16 @@ import { trim } from '../../src/core/trim.js';
 const TARGET = process.env.OFFICE_E2E_SERVER ?? 'home-server:/srv/dev/repos/home-server', [host, repo] = TARGET.split(/:(.*)/), root = path.dirname(repo), trash = path.join(root, `.office-e2e-${Date.now().toString(36)}`);
 export const serverConfig = { host, project: path.dirname(root), projectsDir: root, trash };
 
-export async function serverReal({ office, browser, core, claude, hired, ok, until }) {
-  const ssh = script => execFileSync('ssh', ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=5', host, script], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
-  try { ssh('true'); } catch { return console.log(`SKIP  workers on a server: ${host} cannot be reached`); }
+const ssh = script => execFileSync('ssh', ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=5', host, script], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+let used = false;
+// After the last worker was fired, also when a check failed halfway. Only this run's own trash.
+export function tidyServer() { if (used) try { ssh(`rm -rf ${trash}`); } catch { console.log(`NOTE  ${trash} is still on ${host}`); } }
+
+export async function serverReal({ office, browser, core, claude, hired, ok, until, skip }) {
+  try { ssh('true'); } catch { return skip(`workers on a server: ${host} cannot be reached`); }
+  // Only a real answer shows that its login still works. Without one every worker there would just sit still.
+  const answer = ssh(`bash -lc 'claude -p --model haiku --no-session-persistence "Reply with only the word: ready" 2>&1; true'`); if (/authenticat|log ?in/i.test(answer)) return skip(`workers on a server: Claude is signed out on ${host}`);
+  used = true;
   const before = ssh(`git -C ${repo} worktree list`), others = ssh(`bash -lc 'claude agents --json --all'`), page = await (await browser.newContext()).newPage(); await page.addInitScript(() => { localStorage.motion ??= 'instant'; });
   await page.goto(office.link); const text = () => page.evaluate(() => window.office?.panes.get(window.office.cur)?.text() ?? ''), sees = (re, ms) => until(async () => re.test(await text()), ms), me = id => page.evaluate(i => window.office.workers.find(w => w.id === i), id);
   ok('the server\'s repos can be picked', await until(() => page.evaluate(v => [...document.querySelectorAll('#hire option')].some(o => o.value === v), TARGET)));
@@ -32,6 +39,6 @@ export async function serverReal({ office, browser, core, claude, hired, ok, unt
   const swept = (await sweepThere(host, { projects: [repo], lookup })).trees.find(t => t.dir === its), moved = await until(async () => { const w = await one(other.id); return w.cwd === repo && w.running && w; }); ok('once merged, its tree goes there and it stays at its desk', swept.gone && moved?.desk < 0 && !ssh(`git -C ${repo} worktree list`).includes(its), swept.why ?? moved?.status); ok('its conversation is still there', /ready/i.test(await claude.logs(other.id, host))); ok('and it can be fired', !(await core.fire(other.id)).kept);
   await rehired; const shot = await guns; ok('what was discarded there is in the trash there', !!shot && ssh(`ls ${trash}/*-${shot}`).includes('commits.bundle'));
   const kept = await core.fire(r.id); ok('unsaved work there keeps its tree', /uncommitted/.test(kept.kept), kept.kept); ssh(`rm ${home}/office-e2e.txt`); const left = (await trim({ at: host })).includes(r.name) ? '' : (await one(r.id)).kept;
-  ok('without it the tree goes to the trash there, and the repo is as it was', !left && ssh(`git -C ${repo} worktree list`) === before && ssh(`ls ${trash}`).includes(r.name), left ?? ''); ssh(`rm -rf ${trash}`);
+  ok('without it the tree goes to the trash there, and the repo is as it was', !left && ssh(`git -C ${repo} worktree list`) === before && ssh(`ls ${trash}`).includes(r.name), left ?? '');
   const ids = j => JSON.parse(j).map(s => s.id ?? s.sessionId).sort().join(); ok('the sessions that were there are untouched', ids(ssh(`bash -lc 'claude agents --json --all'`)) === ids(others)); await page.context().close();
 }

@@ -225,4 +225,7 @@ Everything runs headless.
     npm run test:e2e     # real sessions, small Haiku ones, here and on the server if it answers. This repo must be trusted by Claude
     npm run test:perf    # frame rate with 20 workers on this machine's GPU
 
-GitHub runs the first two on every pull request.
+GitHub runs the first two on every pull request. It cannot run `test:e2e`, which needs a signed-in Claude, so run that on your own computer
+before a merge: commit, push, then `npm run test:e2e`. It takes about two minutes and puts its result on that commit as the check `e2e`. A new
+commit needs a new run. Pull requests that only change documents pass without one. If the server is out of reach or signed out, its checks are
+skipped and the result says so.

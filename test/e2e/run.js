@@ -5,7 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { gunsReal } from './guns.js';
 import { rehireReal } from './rehire.js';
-import { serverConfig, serverReal } from './server.js';
+import { reporter } from './report.js';
+import { serverConfig, serverReal, tidyServer } from './server.js';
 import { todosReal } from './todos.js';
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'office-e2e-')), shots = process.env.OFFICE_E2E_SHOTS;
 process.env.OFFICE_STATE_DIR = path.join(tmp, 'state'); process.env.OFFICE_PROJECT = process.env.OFFICE_E2E_PROJECT ?? process.cwd();
@@ -14,8 +15,8 @@ const { resolveProject } = await import('../../src/core/projects.js'), near = fs
 process.env.OFFICE_TRASH_DIR = path.join(near, 'trash'); process.env.OFFICE_CONFIG = path.join(tmp, 'config.json'); fs.writeFileSync(process.env.OFFICE_CONFIG, JSON.stringify({ sweep: false, server: serverConfig }));
 const { launch } = await import('../page/office.js'); const { serve } = await import('../../src/server/index.js'); const core = await import('../../src/core/workers.js'), claude = await import('../../src/core/claude.js'); const { homeTree, treeAt, vacate, whyKept } = await import('../../src/core/trees.js'), { afterMerges } = await import('../../src/core/after.js'), { defaultBranch, update } = await import('../../src/core/checkout.js'), { survey, sweep } = await import('../../src/core/sweep.js'), { contents } = await import('../../src/core/trash.js');
 
-let failed = 0; const t0 = Date.now(), hired = [];
-const ok = (name, pass, extra = '') => { if (!pass) failed++; console.log(`${pass ? 'PASS' : 'FAIL'}  ${name}${extra ? `  (${extra})` : ''}`); return pass; };
+let failed = 0, passed = 0; const t0 = Date.now(), hired = [], skipped = [], report = reporter(), skip = what => { skipped.push(what); console.log(`SKIP  ${what}`); };
+const ok = (name, pass, extra = '') => { if (pass) passed++; else failed++; console.log(`${pass ? 'PASS' : 'FAIL'}  ${name}${extra ? `  (${extra})` : ''}`); return pass; };
 const until = async (fn, ms = 20_000) => { const end = Date.now() + ms; for (;;) { const v = await fn(); if (v) return v; if (Date.now() > end) return null; await new Promise(r => setTimeout(r, 100)); } };
 
 let office = await serve({ port: 0, log: () => {} }); const browser = await launch();
@@ -89,7 +90,7 @@ try {
   const titles = () => Promise.all([mover, asker, typist].map(async i => (await about(i)).title)); ok('workers hired with a task have titles too', await until(async () => (await titles()).every(Boolean), 15_000), (await titles()).join(', '));
   const kept = (await about(asker)).title, sessionId = (await claude.list()).find(s => s.id === asker).sessionId; await claude.stop(asker); await claude.carryOn({ sessionId, cwd: (await about(asker)).cwd }, 'Reply with only the word: back');
   ok('a worker brought back keeps its title', await until(async () => /back/i.test((await about(asker)).doing ?? '') && (await about(asker)).status === 'done', 25_000) && (await about(asker)).title === kept, kept);
-  await core.fire(blank); if (homes.length) await Promise.all([mergesReal(), gunsHere(), rehireReal({ browser, office, core, claude, hired, ok, until, where: 'here', run: c => execFileSync('bash', ['-c', c], { encoding: 'utf8' }) }).catch(e => ok('bringing one back here', false, e.stack.split('\n').slice(0, 3).join(' '))), todosReal({ tmp, core, hired, ok, until }), serverReal({ office, browser, core, claude, hired, ok, until })]);
+  await core.fire(blank); if (homes.length) await Promise.all([mergesReal(), gunsHere(), rehireReal({ browser, office, core, claude, hired, ok, until, where: 'here', run: c => execFileSync('bash', ['-c', c], { encoding: 'utf8' }) }).catch(e => ok('bringing one back here', false, e.stack.split('\n').slice(0, 3).join(' '))), todosReal({ tmp, core, hired, ok, until, skip }), serverReal({ office, browser, core, claude, hired, ok, until, skip })]);
 
   // Real Claude has to accept a tree made from another branch, and load the plugin that lets workers hire.
   const git = (cwd, ...a) => execFileSync('git', ['-C', cwd, ...a], { encoding: 'utf8' }).trim(), here = git(process.cwd(), 'branch', '--show-current');
@@ -142,5 +143,5 @@ try {
 for (const w of await core.list()) if (hired.includes(w.id)) { const { kept } = await core.fire(w.id); if (kept) ok(`${w.name} was cleaned up`, false, kept); }
 const running = () => fs.readdirSync(path.join(os.homedir(), '.claude/sessions')).filter(f => /^\d+\.json$/.test(f)).map(f => { try { return JSON.parse(fs.readFileSync(path.join(os.homedir(), '.claude/sessions', f), 'utf8')); } catch { return {}; } }).filter(s => hired.some(id => s.sessionId?.startsWith(id)) && claude.alive(s.pid));
 ok('no fired worker left a process behind', await until(() => !running().length, 8000), running().map(s => `${s.name} ${s.pid}`).join(', '));
-await browser.close(); await office.close(); for (const d of [tmp, near]) fs.rmSync(d, { recursive: true, force: true });
-console.log(`${failed ? `${failed} failed` : 'All passed'} in ${Math.round((Date.now() - t0) / 1000)}s`); process.exit(failed ? 1 : 0);
+tidyServer(); await browser.close(); await office.close(); for (const d of [tmp, near]) fs.rmSync(d, { recursive: true, force: true });
+const seconds = Math.round((Date.now() - t0) / 1000); console.log(`${failed ? `${failed} failed` : 'All passed'} in ${seconds}s`); report({ failed, passed, skipped, seconds }); process.exit(failed ? 1 : 0);

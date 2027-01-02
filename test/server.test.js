@@ -47,6 +47,7 @@ test('a branch there can be the base', async () => {
   git(game, 'branch', 'step'); git(game, 'push', '-q', path.join(s.far, 'hub/me/game.git'), 'step'); const w = await hire({ project: `far:${game}`, base: 'step' }); assert.equal(git(path.join(game, '.claude/worktrees', w.name), 'branch', '--show-current'), 'worktree-boris');
   await assert.rejects(hire({ project: `far:${game}`, base: 'nope' }), /no branch nope/); await assert.rejects(hire({ project: 'far:', base: 'step' }), /not a git repo/);
 });
+test('trees in the folder the office runs in do not matter to a server', async () => { const was = process.cwd(), at = path.join(dir, 'elsewhere'); fs.mkdirSync(path.join(at, '.claude/worktrees/boris'), { recursive: true }); process.chdir(at); try { assert.equal((await hire({ project: `far:${game}` })).name, 'boris'); } finally { process.chdir(was); } });
 test('a name whose tree is already there is skipped', async () => { fs.mkdirSync(path.join(game, '.claude/worktrees/boris'), { recursive: true }); assert.equal((await hire({ project: `far:${game}` })).name, 'mabel'); });
 test('an untrusted project there is reported as one', async () => { s.state({ untrusted: true }); await assert.rejects(hire({ project: `far:${game}` }), e => e.untrusted); assert.equal(ledger.read().size, 0); });
 

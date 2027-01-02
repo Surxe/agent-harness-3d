@@ -13,6 +13,8 @@ before(async () => {
 });
 after(async () => { await o.stop(); });
 const row = i => o.page.locator(`nav [data-id="${i}"]`), group = i => o.page.evaluate(x => { let h = document.querySelector(`nav [data-id="${x}"]`); while (h && h.tagName !== 'H2') h = h.previousElementSibling; return h?.firstChild.textContent.trim(); }, i);
+// Where things are on the screen is only right once it has been drawn from there, which takes long on a busy machine.
+const above = async () => { await o.key('o'); await until(() => o.eval(() => office.room.overview && !office.room.moving)); const { frames } = await o.debug(); await until(async () => (await o.debug()).frames > frames + 1, 'it to be drawn from above'); };
 const pane = () => o.eval(() => office.panes.get(office.cur)?.text() ?? '');
 
 test('the form lists this computer first, then the server with its repos', async () => {
@@ -27,8 +29,8 @@ test('its terminal follows the size of the page', async () => { const was = awai
 test('the server room opens with it, and it looks a little different', async () => {
   await o.key('Control+Shift+ArrowUp'); await until(async () => { const { far } = await o.debug(); return far.wall === far.wallTo; }, 'the wall to move'); const { far, seated, desks } = await o.debug(); assert.deepEqual([far.desks, far.shown, far.name, far.on, desks], [2, true, 'far', true, 4]); assert.ok(far.wallTo < -8);
   assert.deepEqual(seated.map(w => [w.desk, w.far]), [[0, false], [-1, true]]); await o.atDesk(-1); await o.shot('server-room');
-  await o.key('Tab'); await o.atDesk(0); await o.key('Shift+Tab'); await o.atDesk(-1); await o.key('o'); await until(() => o.eval(() => office.room.overview && !office.room.moving)); await o.page.waitForTimeout(300); await o.shot('server-overview');
-  const box = await o.page.locator('#room canvas').boundingBox(), at = await o.eval(() => office.room.debug.where(0)); await o.page.mouse.click(box.x + box.width * at.x, box.y + box.height * at.y); await o.atDesk(0); const far1 = await (async () => { await o.key('o'); await until(() => o.eval(() => office.room.overview && !office.room.moving)); const { frames } = await o.debug(); await until(async () => (await o.debug()).frames > frames + 1, 'it to be drawn from above'); return o.eval(() => office.room.debug.where(-1)); })(); await o.page.mouse.click(box.x + box.width * far1.x, box.y + box.height * far1.y); await o.atDesk(-1);
+  await o.key('Tab'); await o.atDesk(0); await o.key('Shift+Tab'); await o.atDesk(-1); await above(); await o.shot('server-overview');
+  const box = await o.page.locator('#room canvas').boundingBox(), at = await o.eval(() => office.room.debug.where(0)); await o.page.mouse.click(box.x + box.width * at.x, box.y + box.height * at.y); await o.atDesk(0); await above(); const far1 = await o.eval(() => office.room.debug.where(-1)); await o.page.mouse.click(box.x + box.width * far1.x, box.y + box.height * far1.y); await o.atDesk(-1);
 });
 test('its monitor shows its screen without opening it', async () => { await o.key('Control+Shift+ArrowUp'); const w = await o.core.hire({ project: game(), prompt: 'finish unopened' }); await until(async () => (await o.debug()).screens.includes(w.id), 'the monitor'); await row(w.id).click(); await o.atDesk(-2); await monitorReads(o.page); await o.shot('server-back-row'); });
 test('when the connection breaks, the picture stays, workers here go on, and it says so', async () => {

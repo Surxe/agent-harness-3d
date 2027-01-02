@@ -3,8 +3,8 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
-export async function todosReal({ tmp, core, hired, ok, until, tool = '/srv/dev/repos/todo/bin/todo' }) {
-  if (!fs.existsSync(tool)) return console.log('SKIP  starting from todos: no todo command here');
+export async function todosReal({ tmp, core, hired, ok, until, skip, tool = '/srv/dev/repos/todo/bin/todo' }) {
+  if (!fs.existsSync(tool)) return skip('starting from todos: no todo command here');
   const { openTodos } = await import('../../src/core/todos.js'), { todosIn } = await import('../../src/core/after.js'), { homeTree } = await import('../../src/core/trees.js');
   const store = path.join(tmp, 'todo-store'), todo = path.join(tmp, 'todo'), config = process.env.OFFICE_CONFIG; fs.mkdirSync(store);
   fs.writeFileSync(todo, `#!/bin/sh\nexport TODO_STORE_DIR='${store}' TODO_NO_SYNC=1\nexec '${tool}' "$@"\n`, { mode: 0o755 }); fs.writeFileSync(config, JSON.stringify({ ...JSON.parse(fs.readFileSync(config, 'utf8')), todo }));

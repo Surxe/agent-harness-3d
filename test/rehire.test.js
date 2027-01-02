@@ -51,6 +51,7 @@ test('a worker that had moved to another tree goes back to that one', async () =
   const w = await hire({ prompt: 'finish' }); treeOf(w); const t = path.join(repo, '.claude/worktrees/second'); git(repo, 'worktree', 'add', '-q', '-b', 'second', t, 'origin/main'); git(t, 'push', '-q', 'origin', 'second'); change(w.id, { cwd: t }); await fire(w.id); assert.ok(!fs.existsSync(t));
   await rehire(w.id); assert.equal(git(t, 'branch', '--show-current'), 'second'); assert.ok(!resumed()[0].args.includes('--worktree'), 'Claude goes back there by itself');
 });
+test('before Claude says that it is idle, it waits too', async () => { const w = await hire({ prompt: 'finish' }); await fire(w.id); await rehire(w.id); change(w.id, { status: undefined }); assert.equal((await one(w.id)).status, 'needs'); });
 test('one hired into a plain folder comes back there, without a tree', async () => { const w = await hire({ project: path.join(dir, 'here'), prompt: 'finish' }); await fire(w.id); await rehire(w.id); const [c] = resumed(); assert.equal(c.cwd, path.join(dir, 'here')); assert.ok(!c.args.includes('--worktree')); });
 test('with its tree kept it wakes up in it, unsaved work and all', async () => {
   const w = await hire({ prompt: 'finish' }), t = treeOf(w); fs.writeFileSync(path.join(t, 'draft.txt'), 'x'); assert.match((await fire(w.id)).kept, /uncommitted/); assert.deepEqual((await former()).map(f => [f.name, f.kept]), [['boris', true]]);
